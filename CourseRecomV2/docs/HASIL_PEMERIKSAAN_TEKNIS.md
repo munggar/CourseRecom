@@ -1,5 +1,8 @@
 # Hasil Pemeriksaan Teknis CourseRecom
 
+> **Pembaruan terbaru — 1 Desember 2026:** ringkasan pemeriksaan 10 November di bawah adalah riwayat pemeriksaan awal. Hasil retest terbaru pada branch `fix/mandatory-krs-kprs-20261201`, commit `cd2b5d1b3a65c48ae8b7f49694cf2fa5b7894980`, adalah **124 pytest passed, 22 warnings; frontend lint/build lulus; Playwright browser smoke lulus; submission package lulus**. Keempat job CI pada [run 46599220861](https://github.com/munggar/CourseRecom/actions/runs/46599220861) berhasil. Hasil CI ini menggunakan SQLite testing dan aplikasi lokal, bukan PostgreSQL atau browser production.
+
+
 **Tanggal pemeriksaan:** 10 November 2026  
 **Cakupan:** endpoint dan akses peran, database, dokumen, OCR, Gemini, startup, persistence, serta tes backend.
 
@@ -97,38 +100,44 @@ Referensi: [main.py](../backend/app/main.py), [config.py](../backend/app/config.
 - Dokumen ikut tersimpan di database yang sama. Tidak ada filesystem dokumen aplikasi yang perlu dipertahankan secara terpisah.
 - Menghapus volume database secara eksplisit, misalnya dengan `docker compose down -v`, tetap akan menghapus data lokal. Backup tetap diperlukan.
 
-### 8. Hasil tes alur mahasiswa, dosen, admin, dan migrasi
+### 8. Hasil tes alur mahasiswa, dosen, admin, dan migrasi (pemeriksaan awal 10 November 2026 — historis)
 
-Perintah yang dijalankan:
+Perintah yang dijalankan pada pemeriksaan awal:
 
 ```text
 cd CourseRecomV2/backend
 python -m pytest -q
 ```
 
-Hasil:
+Hasil historis pada pemeriksaan awal (bukan hasil terbaru):
 
 ```text
 72 passed, 1 failed
 ```
+
+Hasil tersebut telah disupersede oleh retest CI 1 Desember 2026 yang tercatat pada bagian pembaruan terbaru di atas.
 
 Kegagalan:
 
 - `tests/test_kprs_workflow.py::test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats`
 - Pengajuan KPRS pertama diharapkan sukses (`201`), tetapi API menolak dengan `422`: `Mata kuliah wajib harus tetap ada di KRS: <kode mata kuliah>`.
 - Validator KRS memang mengharuskan seluruh mata kuliah yang ditandai wajib dalam rekomendasi tetap dipilih. Pesan kegagalan menunjukkan course awal dalam fixture tes dianggap wajib, sedangkan alur tes mencoba menggantinya.
-- Ini merupakan konflik antara fixture/ekspektasi tes dengan aturan wajib yang aktif; hasil ini belum cukup untuk menyimpulkan apakah aturan produk atau ekspektasi tes yang perlu diubah. Perlu diputuskan apakah KPRS boleh menghapus mata kuliah wajib.
+- Pada saat pemeriksaan awal, aturan produk belum diputuskan. Keputusan final 1 Desember 2026 menetapkan bahwa mata kuliah wajib tidak boleh dihapus/diganti. Karena itu 422 adalah perilaku yang benar; fixture test diperbaiki agar payload KPRS valid mempertahankan semua mata kuliah wajib.
 
-Tes migrasi yang tersedia memeriksa migrasi fresh yang dapat diulang, pelestarian histori legacy, constraint, dan diagnostik orphan pada SQLite. Tes KHS, dokumen KRS, KRS resmi, RBAC, dan sebagian alur dosen/admin juga ada. Namun, karena satu tes workflow gagal dan database PostgreSQL tidak tersedia, alur lengkap setelah migrasi pada PostgreSQL nyata **belum dapat dinyatakan lulus**.
+Tes migrasi yang tersedia memeriksa migrasi fresh yang dapat diulang, pelestarian histori legacy, constraint, dan diagnostik orphan pada SQLite. Tes KHS, dokumen KRS, KRS resmi, RBAC, dan sebagian alur dosen/admin juga ada. Pada pemeriksaan awal, satu workflow test gagal. Setelah keputusan akademik dan perbaikan fixture, retest CI terbaru lulus 124 test. Migrasi/workflow pada PostgreSQL nyata tetap **belum diuji**.
 
 Referensi: [test_kprs_workflow.py](../backend/tests/test_kprs_workflow.py), [academic.py](../backend/app/services/academic.py), [test_migrations.py](../backend/tests/test_migrations.py), [test_khs_workflow.py](../backend/tests/test_khs_workflow.py), [test_api_rbac.py](../backend/tests/test_api_rbac.py).
 
-## Tindak lanjut yang disarankan
+## Tindak lanjut dan status terbaru per 1 Desember 2026
 
-1. Putuskan aturan KPRS untuk penggantian mata kuliah wajib; selaraskan aturan atau fixture dan tambahkan tes regresi.
-2. Jalankan migrasi dan smoke test dengan PostgreSQL sungguhan sebelum deployment.
-3. Uji jalur OCR end-to-end pada image backend Docker dengan PDF scan dan gambar, termasuk bahasa `ind+eng`.
-4. Pertimbangkan readiness endpoint database dan pastikan backup/retensi database mencakup dokumen.
+1. **KPRS wajib:** keputusan telah ditetapkan; mata kuliah wajib tidak boleh dihapus/diganti. Fixture dan regression test telah diperbarui, termasuk skenario negatif 422 dan skenario valid dengan wajib tetap dipertahankan.
+2. **Automated CI:** backend 124 passed/22 warnings; frontend lint/build, browser smoke, dan submission package lulus pada workflow terbaru.
+3. **PostgreSQL nyata:** masih perlu migrasi dan smoke test menggunakan database PostgreSQL testing/staging sebelum deploy.
+4. **OCR end-to-end:** masih perlu uji dalam backend Docker image menggunakan PDF scan dan gambar sintetis dengan bahasa `ind+eng`.
+5. **Readiness database:** endpoint health saat ini tidak membuktikan koneksi database tetap sehat setelah startup; pertimbangkan readiness check sebelum kebutuhan operasional mewajibkannya.
+6. **Visual dan production:** login pascalogin pada Render, alur KRS/KPRS browser penuh, halaman rekomendasi/draft yang dikunci, serta responsive desktop/tablet/mobile masih perlu diperiksa.
+7. **Screenshot bukti:** smoke browser CI lulus tetapi tidak menghasilkan screenshot UI yang tersimpan; ambil screenshot aktual saat walkthrough manual.
+
 
 
 ## Adendum — keputusan aturan KRS/KPRS dan perubahan implementasi (1 Desember 2026)
@@ -162,6 +171,13 @@ Dokumentasi aturan lebih rinci tersedia pada [ATURAN_AKADEMIK_KRS_KPRS.md](ATURA
 
 ### Status verifikasi setelah perubahan
 
-**Belum dinyatakan lulus.** Kode dan fixture sudah diperbarui pada branch kerja, tetapi suite pytest, frontend lint/build, browser E2E, dan workflow CI masih harus dijalankan ulang untuk membuktikan hasil perubahan ini. Hasil historis pada bagian pemeriksaan di atas tetap merupakan catatan eksekusi pada tanggal pemeriksaan sebelumnya dan bukan bukti retest branch ini.
+**Automated CI pada branch kerja lulus.** Workflow [run 46599220861](https://github.com/munggar/CourseRecom/actions/runs/46599220861), commit `cd2b5d1b3a65c48ae8b7f49694cf2fa5b7894980`, menunjukkan:
+- Backend pytest: **124 passed, 22 warnings** dalam 51.68 detik.
+- Frontend lint: lulus.
+- Frontend production build: lulus.
+- Playwright Chromium browser smoke: lulus.
+- Submission package validation: lulus.
 
-PostgreSQL nyata, OCR end-to-end, serta pengujian responsive perlu diverifikasi di environment aman yang sesuai. Tidak ada perubahan database production, merge ke `main`, atau deployment Render pada tahap ini.
+Browser smoke berjalan terhadap backend/frontend lokal dengan SQLite sementara. Journey yang diuji meliputi login Admin, cookie session, Kelas & Jadwal, unduh template Excel, impor roster, unduh kredensial, login mahasiswa dan membuka Upload KHS, serta registrasi manual mahasiswa kedua dan login.
+
+PostgreSQL nyata, OCR end-to-end, pengujian responsive, alur KRS/KPRS UI penuh di production, dan visual test rekomendasi/draft masih perlu diverifikasi pada environment aman. Tidak ada perubahan database production, merge ke `main`, atau deployment Render pada tahap ini. PR #39 masih draft/open.
