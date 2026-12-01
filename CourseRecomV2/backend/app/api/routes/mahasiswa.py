@@ -21,7 +21,7 @@ from app.services.khs_parser import (
     parse_khs_images,
     parse_khs_pdf,
 )
-from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result
+from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result, is_mandatory_course
 from app.services.academic import class_selection_map, earned_credits, latest_attempt_gpa, validate_course_selection
 from app.services.capacity import (
     CapacityError,
@@ -835,7 +835,48 @@ def submit_kprs(payload: KprsMutation, current_user: User = Depends(require_role
     ).first():
         raise HTTPException(status_code=409, detail='Masih ada pengajuan KPRS aktif.')
     before = json.loads(original.courses_json)
+    before_codes = {
+        str(item.get('code') or '').strip().upper()
+        for item in before
+        if item.get('code')
+    }
+    before_mandatory_codes = {
+        str(item.get('code') or '').strip().upper()
+        for item in before
+        if item.get('code') and is_mandatory_course(item)
+    }
+    recommendation_result = build_recommendation_result(db, current_user)
+    if recommendation_result.get('status') != 'ready':
+        raise HTTPException(
+            status_code=409,
+            detail=recommendation_result.get('message') or 'KHS terkonfirmasi diperlukan untuk mengajukan KPRS.',
+        )
+    current_mandatory_codes = {
+        str(item.get('code') or '').strip().upper()
+        for item in (recommendation_result.get('mandatory_courses') or [])
+        if item.get('code') and is_mandatory_course(item)
+    }
+    missing_from_approved = sorted(current_mandatory_codes - before_codes)
+    if missing_from_approved:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                'KRS approved tidak memuat seluruh mata kuliah wajib semester ini: '
+                + ', '.join(missing_from_approved)
+                + '. Minta Admin Prodi/Dosen PA memeriksa KRS tersebut sebelum mengajukan KPRS.'
+            ),
+        )
     codes = [code.strip().upper() for code in payload.course_codes]
+    required_codes = before_mandatory_codes | current_mandatory_codes
+    removed_mandatory = sorted(required_codes - set(codes))
+    if removed_mandatory:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                'Mata kuliah wajib tidak boleh dihapus atau diganti melalui KPRS: '
+                + ', '.join(removed_mandatory)
+            ),
+        )
     requested_selections = class_selection_map(before)
     requested_selections.update(payload.class_selections)
     requested_selections = {code: requested_selections[code] for code in codes if code in requested_selections}
