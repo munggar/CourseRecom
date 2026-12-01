@@ -1,36 +1,25 @@
-# Bug dan Perbaikan
+# Bug dan Perbaikan — CourseRecom QA 1 Desember 2026
 
-## Catatan Status
+## Status pemeriksaan
+Temuan di bawah berasal dari audit source, hasil CI, dan browser smoke pada branch `fix/mandatory-krs-kprs-20261201`. Tidak ada perubahan database production atau deployment.
 
-Pada pengujian suite backend aktual, tidak ada kegagalan yang dapat direproduksi pada implementasi CourseRecom yang diuji. Oleh karena itu tidak ada bug runtime yang berhasil diperbaiki dalam sesi ini. Temuan berikut adalah gap atau kondisi yang masih memerlukan bukti tambahan.
+| ID | Deskripsi | Lokasi | Prioritas | Penyebab / reproduksi | Tindakan | Hasil retest |
+|---|---|---|---|---|---|---|
+| BUG-CR-001 | Ketidaksesuaian fixture/ekspektasi test KPRS (bukan bug validasi backend) | `backend/tests/test_kprs_workflow.py` | Rendah | Payload test lama hanya berisi kode pengganti dan menghilangkan mata kuliah wajib. API mengembalikan 422 sesuai aturan wajib. | Fixture dan payload valid diperbaiki: mata kuliah wajib tetap dipertahankan; test negatif omission wajib tetap mengharapkan 422. | **SELESAI** — backend suite 124 passed. |
+| BUG-CR-002 | Accessible name input Angkatan tidak stabil untuk Playwright | `frontend/src/App.jsx` | Rendah | Browser mencari spinbutton dengan nama tepat “Angkatan”, tetapi input tidak mempunyai nama akses yang stabil. | Tambahkan `aria-label="Angkatan"`. | **SELESAI** — browser E2E smoke lulus. |
+| BUG-CR-003 | Kartu mata kuliah wajib masih ditampilkan pada bagian rekomendasi | `frontend/src/App.jsx` | Sedang | UI menampilkan mandatory bucket sebagai kartu rekomendasi, meskipun wajib harus langsung terkunci di Draft KRS. | Kartu wajib dihapus dari bagian rekomendasi; item wajib dinormalisasi/ditambahkan ke draft dan ditandai terkunci. | **MENUNGGU RETEST VISUAL** — lint/build lulus; smoke browser tidak membuka hasil rekomendasi dengan KHS. |
 
-| ID | Deskripsi | Lokasi | Prioritas | Penyebab | Langkah reproduksi | Tindakan | Hasil pengujian ulang |
-|---|---|---|---|---|---|---|---|
-| BUG-WP-001 | Fitur inti WarungPintar tidak tersedia pada workspace | Root workspace dan source frontend/backend | Critical | Workspace berisi CourseRecom dan tidak mempunyai domain warung | Cari istilah kasir, produk, stok, penjualan; tidak ada hasil pada source backend | Buka workspace WarungPintar yang benar sebelum pengujian feature warung | **BLOCKED**; belum ada implementasi untuk diuji ulang |
-| GAP-001 | PDF draft/rekomendasi belum tersedia | `frontend/src/App.jsx`; route `backend/app/api/routes/*.py` | High | Tidak ada generator atau endpoint download PDF | Buka fitur draft dan cari tombol/route unduh PDF; tidak ditemukan | Persyaratan perlu dipenuhi atau dikonfirmasi sebagai di luar scope tugas; tambahkan test download yang aman | Belum dilakukan perbaikan pada kode; suite backend tetap 34 pass |
-| GAP-002 | Database outage belum diuji | `backend/app/database.py` | High | Tidak ada skenario terisolasi yang memutus database pada sesi ini | Konfigurasikan database unavailable lalu panggil endpoint protected | Tambah test koneksi gagal dan verifikasi response tidak mengungkap detail rahasia | **BELUM DIUJI** |
-| GAP-003 | Failure Gemini belum memiliki bukti nyata | `backend/app/ai_explainer.py` | Medium | Integrasi eksternal tidak dipanggil sebagai jalur utama dan belum dimock | Set layanan upstream ke timeout/error lalu jalankan rekomendasi | Mock error upstream dan verifikasi fallback/penanganan error | **BELUM DIUJI** |
-| GAP-004 | Browser E2E dan responsivitas belum dibuktikan | `frontend/src/App.jsx`; `frontend/src/App.css` | High | Browser belum dibagikan dan repository belum mempunyai test browser terkonfigurasi | Jalankan alur UI desktop/mobile; tidak dapat dieksekusi dalam sesi ini | Tambahkan/test dengan Playwright pada viewport sintetis | **BLOCKED/ BELUM DIUJI** |
+## Aturan KRS/KPRS yang ditegakkan
+- Mata kuliah wajib semester target otomatis masuk Draft KRS, tidak dapat dihapus/diganti, dan tetap dihitung dalam total SKS.
+- Mata kuliah wajib tidak tampil di hasil rekomendasi.
+- Rekomendasi hanya berisi mata kuliah nonwajib yang lolos aturan akademik dan tetap memakai hybrid recommender yang sudah ada.
+- KPRS harus mempertahankan mata kuliah wajib yang sudah ada pada KRS approved.
+- Penolakan HTTP 422 akibat penghilangan mata kuliah wajib adalah perilaku yang benar.
 
-## Verifikasi Perbaikan Existing Double Submit
+## Bukti test
+- Backend: 124 passed, 22 warnings.
+- Frontend lint/build: lulus.
+- Browser smoke Playwright Chromium: lulus.
+- PostgreSQL nyata, OCR, responsive mobile/tablet, alur production pascalogin, dan visual rekomendasi/draft belum dibuktikan.
 
-Partial unique index dan penanganan `IntegrityError` adalah perbaikan yang sudah ada sebelum paket bukti ini disiapkan.
-
-Lokasi:
-
-- `backend/app/models.py`
-- `backend/app/api/routes/mahasiswa.py`
-- `frontend/src/App.jsx`
-- `backend/tests/test_database_config.py`
-
-Pengujian ulang:
-
-```text
-34 passed, 162 warnings
-```
-
-Test khusus partial unique index pada suite database lulus. Tidak ada bukti screenshot sebelum/perbaikan pada browser UI; bukti saat ini adalah hasil test database dan source.
-
-## Tidak Ada Klaim 100% Bebas Bug
-
-Dokumen ini tidak menyatakan aplikasi bebas bug. Kondisi database, layanan eksternal, browser desktop/mobile, dan PDF masih memerlukan bukti manual atau automated test tambahan.
+Tidak ada klaim aplikasi 100% bebas bug.
