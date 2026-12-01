@@ -169,6 +169,10 @@ def test_student_can_submit_krs_and_receive_official_pdf_after_advisor_approval(
                 if item['code'] == mandatory_code
             )
             assert mandatory['mandatory'] is True
+            assert all(
+                item['code'] != mandatory_code
+                for item in recommendation_data['recommendations']
+            ), 'Mata kuliah wajib tidak boleh muncul sebagai rekomendasi pilihan.'
 
             submitted = client.post(
                 '/api/mahasiswa/rencana-studi',
