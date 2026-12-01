@@ -1,69 +1,66 @@
-# Hasil Pengujian
+# Hasil Pengujian CourseRecom — 1 Desember 2026
 
-## Lingkup Bukti
+## Lingkup bukti
+Pengujian lanjutan dilakukan pada branch `fix/mandatory-krs-kprs-20261201`, commit `cd2b5d1b3a65c48ae8b7f49694cf2fa5b7894980`, PR #39. CI run: [46599220861](https://github.com/munggar/CourseRecom/actions/runs/46599220861).
 
-Pengujian backend dijalankan pada 3 November 2026 dengan data sintetis dan TestClient. Tidak ada akses atau penulisan secret dalam laporan.
+## Bukti perintah dan hasil
+| Pemeriksaan | Hasil |
+|---|---|
+| `python -m pytest -q` | **124 passed, 22 warnings, 51.68s** |
+| `npm run lint` | Lulus |
+| `npm run build` | Lulus |
+| Playwright Chromium browser smoke | Lulus — “CourseRecom browser E2E smoke checks passed.” |
+| Submission package validation | Lulus |
 
-## Bukti Perintah
+Semua 4 job pada workflow terbaru lulus: backend-tests, frontend-checks, browser-e2e, dan submission-package.
 
-```text
-cd backend
-..\.venv\Scripts\python.exe -m pytest -q
-```
+## Browser smoke yang benar-benar dijalankan
+Playwright menjalankan frontend/backend lokal dengan SQLite sementara, bukan production:
+1. Login Admin Prodi.
+2. Memastikan cookie sesi HttpOnly dan tidak ada JWT di localStorage.
+3. Membuka Kelas & Jadwal dan mengunduh template XLSX.
+4. Mengimpor roster sintetis, membuat akun mahasiswa, dan mengunduh kredensial awal.
+5. Logout dan memeriksa cookie dibersihkan.
+6. Login mahasiswa hasil impor dan membuka Upload KHS.
+7. Registrasi manual mahasiswa kedua tanpa kode registrasi, lalu login.
+8. Tidak ada page error JavaScript.
 
-Hasil aktual:
+## KPRS dan mata kuliah wajib
+- KPRS yang menghilangkan mata kuliah wajib harus ditolak HTTP 422. Ini perilaku yang benar menurut aturan akademik.
+- Fixture test lama diperbaiki supaya skenario valid tetap mengirim seluruh mata kuliah wajib bersama perubahan mata kuliah pilihan.
+- Workflow test yang lulus memeriksa omission wajib, valid submission, validasi ulang prasyarat, kapasitas, cancellation, advisor approval, dan audit trail.
+- Mata kuliah wajib dipisahkan dari rekomendasi ML; rekomendasi hanya untuk nonwajib yang valid.
+- Tampilan rekomendasi/draft terkunci masih perlu retest visual di browser dengan data KHS.
 
-```text
-34 passed, 162 warnings
-```
+## Sepuluh skenario QA
+| No. | Skenario | Status |
+|---:|---|---|
+| 1 | Membuka / menjalankan aplikasi | Lulus |
+| 2 | Alur utama mahasiswa sampai persetujuan KRS di production | Tidak diuji |
+| 3 | Data valid | Lulus |
+| 4 | Input tidak valid/kosong | Lulus |
+| 5 | Navigasi smoke browser | Lulus |
+| 6 | RBAC / akses peran | Lulus |
+| 7 | Walkthrough panduan pengguna | Tidak diuji |
+| 8 | Rekomendasi ML dan pemisahan mata kuliah wajib | Lulus pada backend/build; visual belum E2E |
+| 9 | Workflow KRS/KPRS / Dosen PA | Lulus pada backend integration |
+| 10 | Admin roster/catalog | Lulus pada backend/browser smoke |
 
-```text
-cd frontend
-npm run lint
-```
+Rekap: **8 lulus, 0 gagal, 2 tidak diuji**.
 
-Hasil: exit code 0.
+## Temuan
+- **BUG-CR-001:** fixture/ekspektasi test KPRS lama menghilangkan mata kuliah wajib. Backend 422 benar; fixture diperbaiki dan regression suite lulus.
+- **BUG-CR-002:** selector aksesibilitas input Angkatan dibuat stabil menggunakan aria-label; browser smoke lulus.
+- **BUG-CR-003:** kartu mata kuliah wajib di bagian rekomendasi dihapus; visual retest halaman rekomendasi dan draft masih belum dilakukan.
 
-```text
-cd frontend
-npm run build
-```
+## Belum diverifikasi
+- Login dan alur penuh sesudah login pada production Render.
+- PostgreSQL nyata, migrasi/backup/TLS/persistence.
+- OCR end-to-end pada Docker dengan berkas sintetis.
+- Database outage / upstream failure.
+- Responsive mobile/tablet.
+- Walkthrough panduan dan screenshot UI aktual.
+- E2E UI penuh KRS/KPRS dan visual mandatory lock.
 
-Hasil: exit code 0 dan bundle production berhasil dibuat.
-
-## Status yang Digunakan
-
-- `LULUS`
-- `GAGAL`
-- `BLOCKED`
-- `BELUM DIUJI`
-
-## Tabel Hasil
-
-| No. | Fitur/skenario | Data atau langkah uji | Hasil yang diharapkan | Hasil aktual | Status |
-|---|---|---|---|---|---|
-| 1 | Login dan akses role | Login mahasiswa sintetis lalu minta identitas sendiri | Akses mahasiswa berhasil; endpoint admin ditolak dengan 403 | Test RBAC dan login pada suite backend pass | **LULUS** |
-| 2 | Registrasi input valid | POST NIM sintetis baru dan password valid; request mengirim role lain | Akun baru dibuat sebagai mahasiswa dan dapat login | Test registrasi pass; role dipaksa mahasiswa | **LULUS** |
-| 3 | Registrasi input tidak valid | Password pendek | API menolak dengan 422 | Test schema pass | **LULUS** |
-| 4 | KHS preview sebelum konfirmasi | Unggah data sintetis lalu panggil preview | Preview tersedia; StudentRecord tidak tersimpan sebelum konfirmasi | Workflow test pass | **LULUS** |
-| 5 | Konfirmasi KHS valid | Konfirmasi metadata dan mata kuliah sintetis | Riwayat KHS tersimpan sebagai confirmed dan aktif | Workflow test pass | **LULUS** |
-| 6 | Prasyarat tidak terpenuhi | Ajukan mata kuliah dengan prasyarat belum lulus | Backend menolak sebagai rekomendasi tidak valid | Test rekomendasi/validation pass | **LULUS** |
-| 7 | Kuota SKS melebihi batas | Kombinasikan mata kuliah yang totalnya lebih tinggi dari kuota | Backend menolak atau menandai tidak valid | Test SKS pass | **LULUS** |
-| 8 | Pengajuan KRS valid | Mahasiswa dengan KHS dan kuota valid mengirim kode mata kuliah valid | StudyPlan `pending` tersimpan dan data JSON dapat dibaca | Workflow backend test pass | **LULUS** |
-| 9 | Double submit/dua pending | Kirim dua pengajuan pending untuk mahasiswa yang sama | Satu `pending`; pengajuan lain ditolak 409 atau integrity conflict | Partial unique index dan test database pass | **LULUS** |
-| 10 | Review Dosen PA | Dosen menyetujui rencana dan menambahkan catatan revisi pada skenario terpisah | Status, catatan, dan reviewer tersimpan | Test review dosen pass | **LULUS** |
-| 11 | Akses approved terkunci | Ubah rencana yang sudah `approved` | Backend menolak dengan 409 | Test review Dosen PA pass | **LULUS** |
-| 12 | Impor katalog valid | Impor XLSX/CSV sintetis berisi prasyarat dan semester berulang | Catalog berhasil dipetakan dan digabung | Test course catalog pass | **LULUS** |
-| 13 | API lintas role | Mahasiswa mengakses endpoint admin | 403 | Test RBAC pass | **LULUS** |
-| 14 | Frontend lint/build | Jalankan lint dan build production | Tidak ada error lint; bundle production tersusun | Keduanya exit code 0 pada pemeriksaan aktual | **LULUS** |
-| 15 | Database unavailable | Matikan database pada environment terisolasi dan panggil endpoint | Error ditangani; koneksi gagal tanpa bocornya detail rahasia | Skenario belum dijalankan pada proses aktual | **BELUM DIUJI** |
-| 16 | API eksternal gagal | Matikan/mock layanan Gemini menjadi timeout/error | Rekomendasi utama tetap berjalan dengan fallback aman atau pesan error terkontrol | Tidak ada test failure nyata pada layanan upstream | **BELUM DIUJI** |
-| 17 | UI end-to-end browser | Login → KHS → recommendation → submit → review pada browser nyata | Tampilan dan database sinkron pada setiap role | Browser tidak dibagikan dan automation belum tersedia | **BLOCKED** |
-| 18 | Unduh laporan PDF | Klik tombol unduh pada draft/rekomendasi | File PDF valid dapat dibuka | Tidak ditemukan route, tombol, atau generator PDF pada repository | **GAGAL** |
-
-## Kesimpulan Pengujian
-
-- Tidak ada test backend yang gagal pada suite aktual.
-- Frontend tidak memiliki test komponen/E2E yang dieksekusi pada sesi ini.
-- Status `GAGAL` untuk PDF merupakan gap implementasi yang terbukti melalui pencarian repository dan bukan hasil runtime yang beruntung.
-- Status aplikasi tidak boleh dinyatakan 100% bebas bug.
+## Kesimpulan
+Automated checks pada branch kerja lulus, tetapi QA belum lengkap untuk production penuh. PR #39 masih draft/open; tidak ada merge ke main atau deployment Render dan tidak ada perubahan database production.

@@ -16,11 +16,19 @@ from datetime import timezone
 
 PASSING_GRADES = settings.get_passing_grades()
 
-def is_mandatory_course(course: Course) -> bool:
-    category = str(course.category or '')
-    description = str(course.description or '')
+def is_mandatory_course(course: Course | dict) -> bool:
+    """Use one mandatory-course classifier for catalog rows and serialized course data."""
+    if isinstance(course, dict):
+        explicitly_mandatory = course.get('mandatory') is True
+        category = str(course.get('category') or '')
+        description = str(course.get('description') or '')
+    else:
+        explicitly_mandatory = False
+        category = str(course.category or '')
+        description = str(course.description or '')
     return bool(
-        re.search(r'\bwajib\b', category, flags=re.IGNORECASE)
+        explicitly_mandatory
+        or re.search(r'\bwajib\b', category, flags=re.IGNORECASE)
         or re.search(r'\bwajib(?:\s+semester\s+\d+)?\b', description, flags=re.IGNORECASE)
     )
 
@@ -869,10 +877,17 @@ def build_recommendation_result(db: Session, student: User) -> dict:
                 peer_count_for_course, peer_total
             ),
         }
+        if item['mandatory']:
+            # A mandatory course already attempted is either passed or belongs
+            # to the Semester Antara repeat flow, not the regular target semester.
+            # Otherwise keep it in the locked mandatory bucket even when its
+            # academic conditions are blocked, so it can never disappear into
+            # the optional recommendation/rejection lists.
+            if not course_attempts:
+                mandatory_courses.append(item)
+            continue
         if blocks:
             rejected.append(item)
-        elif item['mandatory']:
-            mandatory_courses.append(item)
         else:
             recommendations.append(item)
 

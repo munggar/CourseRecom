@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy.orm import Session
 
 from app.models import Course, CourseClass, User, Room
-from app.services.recommendation import build_recommendation_result
+from app.services.recommendation import build_recommendation_result, is_mandatory_course
 from app.services.validation import has_schedule_conflict
 
 
@@ -42,24 +42,42 @@ def validate_course_selection(
     if result['target_semester'] != semester:
         raise ValueError('Semester rencana studi tidak sesuai dengan semester rekomendasi.')
 
-    # KRS validation must know both elective recommendations and mandatory
-    # courses, even though only electives are exposed in the recommendation list.
+    # KRS validation includes the complete mandatory bucket, even when a
+    # required course is blocked by an academic condition. Mandatory courses
+    # are never reclassified as optional recommendations or rejected choices.
+    mandatory_items = result.get('mandatory_courses') or []
     selectable_courses = [
         *(result.get('recommendations') or []),
-        *(result.get('mandatory_courses') or []),
+        *mandatory_items,
     ]
     recommendations = {item['code']: item for item in selectable_courses}
-    rejected = {item['code']: item for item in result['rejected']}
-    mandatory_codes = {
-        code for code, item in recommendations.items()
-        if item.get('mandatory') is True
-        or 'wajib' in str(item.get('category') or '').casefold()
+    rejected = {item['code']: item for item in (result.get('rejected') or [])}
+    mandatory_by_code = {
+        code: item
+        for code, item in recommendations.items()
+        if is_mandatory_course(item)
     }
+    mandatory_codes = set(mandatory_by_code)
     missing_mandatory = sorted(mandatory_codes - set(codes))
     if missing_mandatory:
         raise ValueError(
             'Mata kuliah wajib harus tetap ada di KRS: '
             + ', '.join(missing_mandatory)
+        )
+
+    blocked_mandatory = [
+        mandatory_by_code[code]
+        for code in codes
+        if code in mandatory_by_code
+        and mandatory_by_code[code].get('valid', True) is False
+    ]
+    if blocked_mandatory:
+        explanations = [
+            f"{item['code']}: {item.get('reason_block') or 'persyaratan akademik belum terpenuhi'}"
+            for item in blocked_mandatory
+        ]
+        raise ValueError(
+            'Mata kuliah wajib belum dapat diajukan: ' + '; '.join(explanations)
         )
     unavailable = [code for code in codes if code not in recommendations]
     if unavailable:

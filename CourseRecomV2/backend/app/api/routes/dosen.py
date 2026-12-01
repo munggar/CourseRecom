@@ -15,6 +15,7 @@ from app.services.capacity import (
     lock_capacity_courses,
 )
 from app.services.time_utils import utc_now_naive
+from app.services.recommendation import is_mandatory_course
 from app.services.validation import assert_kprs_period_open, assert_krs_period_open
 
 router = APIRouter()
@@ -123,13 +124,7 @@ def review_study_plan(
         for code in payload.rejected_course_codes:
             course = db.query(Course).filter(Course.code == code).first()
             course_data = stored_by_code[code]
-            if (
-                course_data.get('mandatory')
-                or (course and (
-                    'wajib' in str(course.category or '').lower()
-                    or 'wajib' in str(course.description or '').lower()
-                ))
-            ):
+            if is_mandatory_course(course_data) or (course and is_mandatory_course(course)):
                 raise HTTPException(status_code=422, detail=f'Mata kuliah wajib {code} tidak boleh ditolak secara manual.')
     if payload.status == 'approved':
         try:
@@ -266,6 +261,22 @@ def review_kprs(request_id: int, payload: KprsReview, current_user: User = Depen
             if before != current_courses:
                 raise ValueError('KRS asal berubah setelah pengajuan KPRS dibuat.')
             after = json.loads(request.after_json)
+            before_mandatory_codes = {
+                str(item.get('code') or '').strip().upper()
+                for item in before
+                if item.get('code') and is_mandatory_course(item)
+            }
+            after_codes = {
+                str(item.get('code') or '').strip().upper()
+                for item in after
+                if item.get('code')
+            }
+            removed_mandatory = sorted(before_mandatory_codes - after_codes)
+            if removed_mandatory:
+                raise ValueError(
+                    'Mata kuliah wajib tidak boleh dihapus atau diganti melalui KPRS: '
+                    + ', '.join(removed_mandatory)
+                )
             selections = class_selection_map(after)
             courses = validate_course_selection(
                 db,

@@ -51,18 +51,22 @@ def test_course_selection_requires_every_recommended_mandatory_course(monkeypatc
     Base.metadata.create_all(engine)
     recommendations = [
         {
-            'code': 'REQ101',
-            'name': 'Mata Kuliah Wajib',
-            'sks': 3,
-            'category': 'Wajib',
-            'mandatory': True,
-        },
-        {
             'code': 'ELC101',
             'name': 'Mata Kuliah Pilihan',
             'sks': 3,
             'category': 'Pilihan',
             'mandatory': False,
+            'valid': True,
+        },
+    ]
+    mandatory_courses = [
+        {
+            'code': 'REQ101',
+            'name': 'Mata Kuliah Wajib',
+            'sks': 3,
+            'category': 'Wajib',
+            'mandatory': True,
+            'valid': True,
         },
     ]
     monkeypatch.setattr(
@@ -72,6 +76,7 @@ def test_course_selection_requires_every_recommended_mandatory_course(monkeypatc
             'status': 'ready',
             'target_semester': 2,
             'recommendations': recommendations,
+            'mandatory_courses': mandatory_courses,
             'rejected': [],
             'profile': {'kuota_sks': 20},
         },
@@ -119,6 +124,60 @@ def test_course_selection_requires_every_recommended_mandatory_course(monkeypatc
     finally:
         engine.dispose()
 
+
+
+def test_course_selection_rejects_blocked_mandatory_course(monkeypatch):
+    from app.services import academic
+
+    engine = create_engine('sqlite:///:memory:')
+    Base.metadata.create_all(engine)
+    mandatory_course = {
+        'code': 'REQ102',
+        'name': 'Mata Kuliah Wajib Terblokir',
+        'sks': 3,
+        'category': 'Wajib',
+        'mandatory': True,
+        'valid': False,
+        'reason_block': 'Prasyarat belum lulus: PRE101',
+    }
+    monkeypatch.setattr(
+        academic,
+        'build_recommendation_result',
+        lambda *_: {
+            'status': 'ready',
+            'target_semester': 2,
+            'recommendations': [],
+            'mandatory_courses': [mandatory_course],
+            'rejected': [],
+            'profile': {'kuota_sks': 20},
+        },
+    )
+
+    try:
+        with Session(engine) as db:
+            student = User(
+                nim='BLOCKED-MANDATORY-TEST',
+                full_name='Mahasiswa Wajib Terblokir',
+                role='mahasiswa',
+                password_hash='test',
+            )
+            db.add_all([
+                student,
+                Course(
+                    code='REQ102',
+                    name='Mata Kuliah Wajib Terblokir',
+                    sks=3,
+                    semester=2,
+                    category='Wajib',
+                    is_active=True,
+                ),
+            ])
+            db.commit()
+
+            with pytest.raises(ValueError, match='Mata kuliah wajib belum dapat diajukan'):
+                academic.validate_course_selection(db, student, ['REQ102'], 2)
+    finally:
+        engine.dispose()
 
 def _create_capacity_database(path):
     engine = create_engine(f'sqlite:///{path}', connect_args={'check_same_thread': False})

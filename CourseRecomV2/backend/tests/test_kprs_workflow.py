@@ -10,13 +10,14 @@ from app.main import app
 from app.models import AdvisorCourseFeedback, AuditLog, Course, KhsDocument, KprsRequest, StudentRecord, StudyPlan, SystemSetting, User
 
 
-def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
+def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeypatch):
     suffix = uuid4().hex[:8].upper()
     advisor_nim = 'ADV' + suffix
     student_a_nim = 'KPA' + suffix
     student_b_nim = 'KPB' + suffix
     original_code = 'KP' + suffix + 'A'
     replacement_code = 'KP' + suffix + 'B'
+    mandatory_code = 'KP' + suffix + 'M'
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     db = SessionLocal()
     advisor = User(
@@ -67,7 +68,19 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             prerequisite_codes='',
             is_active=True,
         ),
+        Course(
+            code=mandatory_code,
+            name='Mata Kuliah Wajib Semester',
+            sks=3,
+            semester=3,
+            available_semesters='3',
+            category='Wajib',
+            capacity=40,
+            prerequisite_codes='',
+            is_active=True,
+        ),
     ])
+    db.flush()
     for student in (student_a, student_b):
         db.add(KhsDocument(
             student_id=student.id,
@@ -78,14 +91,56 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             created_at=now,
             updated_at=now,
         ))
+    def _course_item(course, mandatory=False):
+        return {
+            'code': course.code,
+            'name': course.name,
+            'sks': course.sks,
+            'category': course.category,
+            'description': course.description or '',
+            'semester': 3,
+            'mandatory': mandatory,
+            'valid': True,
+            'class_id': None,
+            'schedule': '',
+        }
+
+    def _recommendation_result(session, student):
+        mandatory_course = session.query(Course).filter(Course.code == mandatory_code).one()
+        original_course = session.query(Course).filter(Course.code == original_code).one()
+        replacement_course = session.query(Course).filter(Course.code == replacement_code).one()
+        recommendations = [_course_item(original_course)]
+        rejected = []
+        if replacement_course.prerequisite_codes:
+            rejected.append({
+                **_course_item(replacement_course),
+                'valid': False,
+                'reason_block': 'Prasyarat belum lulus: ' + replacement_course.prerequisite_codes,
+            })
+        else:
+            recommendations.append(_course_item(replacement_course))
+        return {
+            'status': 'ready',
+            'target_semester': 3,
+            'profile': {'kuota_sks': 20},
+            'recommendations': recommendations,
+            'mandatory_courses': [_course_item(mandatory_course, mandatory=True)],
+            'rejected': rejected,
+        }
+
+    from app.api.routes import mahasiswa as mahasiswa_routes
+    from app.services import academic
+
+    monkeypatch.setattr(academic, 'build_recommendation_result', _recommendation_result)
+    monkeypatch.setattr(mahasiswa_routes, 'build_recommendation_result', _recommendation_result)
+
     original_plan = StudyPlan(
         student_id=student_a.id,
         semester=3,
-        courses_json=json.dumps([{
-            'code': original_code,
-            'name': 'Mata Kuliah Awal',
-            'sks': 3,
-        }]),
+        courses_json=json.dumps([
+            _course_item(db.query(Course).filter(Course.code == mandatory_code).one(), mandatory=True),
+            _course_item(db.query(Course).filter(Course.code == original_code).one()),
+        ]),
         status='approved',
         advisor_note='',
         created_at=now,
@@ -117,12 +172,24 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
     }
 
     try:
-        submitted = client.post(
+        omitted_mandatory = client.post(
             '/api/mahasiswa/kprs',
             headers=student_a_headers,
             json={
                 'study_plan_id': plan_id,
                 'course_codes': [replacement_code],
+                'reason': 'Perubahan jadwal kuliah',
+            },
+        )
+        assert omitted_mandatory.status_code == 422, omitted_mandatory.text
+        assert 'mata kuliah wajib' in omitted_mandatory.json()['detail'].lower()
+
+        submitted = client.post(
+            '/api/mahasiswa/kprs',
+            headers=student_a_headers,
+            json={
+                'study_plan_id': plan_id,
+                'course_codes': [mandatory_code, replacement_code],
                 'reason': 'Perubahan jadwal kuliah',
             },
         )
@@ -157,7 +224,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
         while_reserved = client.post(
             '/api/mahasiswa/rencana-studi',
             headers=student_b_headers,
-            json={'course_codes': [replacement_code]},
+            json={'course_codes': [mandatory_code, replacement_code]},
         )
         assert while_reserved.status_code == 409
 
@@ -177,7 +244,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
         student_b_plan = client.post(
             '/api/mahasiswa/rencana-studi',
             headers=student_b_headers,
-            json={'course_codes': [replacement_code]},
+            json={'course_codes': [mandatory_code, replacement_code]},
         )
         assert student_b_plan.status_code == 201, student_b_plan.text
         student_b_plan_id = student_b_plan.json()['id']
@@ -193,7 +260,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             headers=student_a_headers,
             json={
                 'study_plan_id': plan_id,
-                'course_codes': [replacement_code],
+                'course_codes': [mandatory_code, replacement_code],
                 'reason': 'Perubahan jadwal kuliah',
             },
         )
@@ -211,7 +278,8 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             KprsRequest.id == second_request.json()['id'],
         ).one()
         assert updated_plan.status == 'approved'
-        assert json.loads(updated_plan.courses_json)[0]['code'] == replacement_code
+        updated_codes = {item['code'] for item in json.loads(updated_plan.courses_json)}
+        assert updated_codes == {mandatory_code, replacement_code}
         assert updated_request.status == 'approved'
         review_audit = db.query(AuditLog).filter(
             AuditLog.actor_id == advisor_id,
@@ -244,7 +312,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             'kprs_period_start',
             'kprs_period_end',
         ])).delete(synchronize_session=False)
-        db.query(Course).filter(Course.code.in_([original_code, replacement_code])).delete(synchronize_session=False)
+        db.query(Course).filter(Course.code.in_([original_code, replacement_code, mandatory_code])).delete(synchronize_session=False)
         db.query(User).filter(User.id.in_([*student_ids, advisor_id])).delete(synchronize_session=False)
         db.commit()
         db.close()
