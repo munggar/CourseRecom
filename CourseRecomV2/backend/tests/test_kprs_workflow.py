@@ -10,13 +10,14 @@ from app.main import app
 from app.models import AdvisorCourseFeedback, AuditLog, Course, KhsDocument, KprsRequest, StudentRecord, StudyPlan, SystemSetting, User
 
 
-def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
+def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeypatch):
     suffix = uuid4().hex[:8].upper()
     advisor_nim = 'ADV' + suffix
     student_a_nim = 'KPA' + suffix
     student_b_nim = 'KPB' + suffix
     original_code = 'KP' + suffix + 'A'
     replacement_code = 'KP' + suffix + 'B'
+    mandatory_code = 'KP' + suffix + 'M'
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     db = SessionLocal()
     advisor = User(
@@ -67,6 +68,17 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             prerequisite_codes='',
             is_active=True,
         ),
+        Course(
+            code=mandatory_code,
+            name='Mata Kuliah Wajib Semester',
+            sks=3,
+            semester=3,
+            available_semesters='3',
+            category='Wajib',
+            capacity=40,
+            prerequisite_codes='',
+            is_active=True,
+        ),
     ])
     for student in (student_a, student_b):
         db.add(KhsDocument(
@@ -78,14 +90,56 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats():
             created_at=now,
             updated_at=now,
         ))
+    def _course_item(course, mandatory=False):
+        return {
+            'code': course.code,
+            'name': course.name,
+            'sks': course.sks,
+            'category': course.category,
+            'description': course.description or '',
+            'semester': 3,
+            'mandatory': mandatory,
+            'valid': True,
+            'class_id': None,
+            'schedule': '',
+        }
+
+    def _recommendation_result(session, student):
+        mandatory_course = session.query(Course).filter(Course.code == mandatory_code).one()
+        original_course = session.query(Course).filter(Course.code == original_code).one()
+        replacement_course = session.query(Course).filter(Course.code == replacement_code).one()
+        recommendations = [_course_item(original_course)]
+        rejected = []
+        if replacement_course.prerequisite_codes:
+            rejected.append({
+                **_course_item(replacement_course),
+                'valid': False,
+                'reason_block': 'Prasyarat belum lulus: ' + replacement_course.prerequisite_codes,
+            })
+        else:
+            recommendations.append(_course_item(replacement_course))
+        return {
+            'status': 'ready',
+            'target_semester': 3,
+            'profile': {'kuota_sks': 20},
+            'recommendations': recommendations,
+            'mandatory_courses': [_course_item(mandatory_course, mandatory=True)],
+            'rejected': rejected,
+        }
+
+    from app.api.routes import mahasiswa as mahasiswa_routes
+    from app.services import academic
+
+    monkeypatch.setattr(academic, 'build_recommendation_result', _recommendation_result)
+    monkeypatch.setattr(mahasiswa_routes, 'build_recommendation_result', _recommendation_result)
+
     original_plan = StudyPlan(
         student_id=student_a.id,
         semester=3,
-        courses_json=json.dumps([{
-            'code': original_code,
-            'name': 'Mata Kuliah Awal',
-            'sks': 3,
-        }]),
+        courses_json=json.dumps([
+            _course_item(db.query(Course).filter(Course.code == mandatory_code).one(), mandatory=True),
+            _course_item(db.query(Course).filter(Course.code == original_code).one()),
+        ]),
         status='approved',
         advisor_note='',
         created_at=now,
