@@ -1258,15 +1258,13 @@ function App() {
       setActionMessage('KRS yang dipilih tidak ditemukan atau belum disetujui.');
       return;
     }
-    const mandatoryCourses = (sourcePlan.courses || []).filter((course) => {
-      const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
-      return isMandatoryCourse(course) || isMandatoryCourse(catalogCourse || {});
-    });
-    const mandatoryCodes = mandatoryCourses.map((course) => course.code);
+    const mandatoryCodes = selectedKprsMandatoryCourses.map((course) => course.code);
     const attemptedMandatoryCodes = optionalCodes.filter((code) => {
       const originalCourse = sourcePlan.courses?.find((course) => course.code === code);
       const catalogCourse = curriculumCourses.find((course) => course.code === code);
-      return isMandatoryCourse(originalCourse || {}) || isMandatoryCourse(catalogCourse || {});
+      return mandatoryCodes.includes(code)
+        || isMandatoryCourse(originalCourse || {})
+        || isMandatoryCourse(catalogCourse || {});
     });
     if (attemptedMandatoryCodes.length > 0) {
       setActionMessage(`Mata kuliah wajib terkunci dan tidak dapat dimasukkan sebagai pilihan perubahan: ${attemptedMandatoryCodes.join(', ')}.`);
@@ -2036,7 +2034,20 @@ function App() {
     && plan.semester === recommendationResult.target_semester
   ));
   const selectedKprsPlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
-  const selectedKprsMandatoryCourses = (selectedKprsPlan?.courses || []).filter(isMandatoryCourse);
+  const selectedKprsMandatoryCourses = useMemo(() => {
+    if (!selectedKprsPlan) return [];
+    const requiredByCode = new Map();
+    for (const course of selectedKprsPlan.courses || []) {
+      const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
+      if (isMandatoryCourse(course) || isMandatoryCourse(catalogCourse || {})) {
+        requiredByCode.set(course.code, { ...(catalogCourse || {}), ...course });
+      }
+    }
+    for (const course of mandatoryRecommendations) {
+      requiredByCode.set(course.code, { ...(requiredByCode.get(course.code) || {}), ...course });
+    }
+    return [...requiredByCode.values()];
+  }, [selectedKprsPlan, curriculumCourses, mandatoryRecommendations]);
   const interestDistribution = [...new Set(
     mentees.map((student) => canonicalizeInterests(student.interests || '')).filter(Boolean),
   )].map((interest) => ({
@@ -2957,7 +2968,13 @@ function App() {
                 <label className="course-edit-field"><span className="muted">KRS disetujui</span><select value={kprsDraft.planId} onChange={(event) => {
                   const nextId = event.target.value;
                   const selectedPlan = studyPlans.find((plan) => plan.id === Number(nextId));
-                  const optionalCodes = (selectedPlan?.courses || []).filter((course) => !isMandatoryCourse(course)).map((course) => course.code);
+                  const requiredCodes = new Set(mandatoryRecommendations.map((course) => course.code));
+                  const optionalCodes = (selectedPlan?.courses || []).filter((course) => {
+                    const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
+                    return !requiredCodes.has(course.code)
+                      && !isMandatoryCourse(course)
+                      && !isMandatoryCourse(catalogCourse || {});
+                  }).map((course) => course.code);
                   setKprsDraft((previous) => ({ ...previous, planId: nextId, courses: optionalCodes.join(', ') }));
                   setKprsClassSelections(Object.fromEntries((selectedPlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)])));
                 }}><option value="">Pilih</option><option value={approvedStudyPlan.id}>KRS semester {approvedStudyPlan.semester}</option></select></label>
