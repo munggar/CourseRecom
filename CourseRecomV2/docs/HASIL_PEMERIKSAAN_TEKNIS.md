@@ -129,3 +129,39 @@ Referensi: [test_kprs_workflow.py](../backend/tests/test_kprs_workflow.py), [aca
 2. Jalankan migrasi dan smoke test dengan PostgreSQL sungguhan sebelum deployment.
 3. Uji jalur OCR end-to-end pada image backend Docker dengan PDF scan dan gambar, termasuk bahasa `ind+eng`.
 4. Pertimbangkan readiness endpoint database dan pastikan backup/retensi database mencakup dokumen.
+
+
+## Adendum — keputusan aturan KRS/KPRS dan perubahan implementasi (1 Desember 2026)
+
+### Keputusan aturan akademik
+
+Ketentuan mata kuliah wajib telah ditetapkan:
+
+- Mata kuliah wajib semester target harus diambil dan tidak boleh dihilangkan atau diganti.
+- Sistem memasukkannya otomatis ke Draft KRS dan menguncinya dari penghapusan.
+- Mata kuliah wajib tidak ditampilkan sebagai rekomendasi.
+- Rekomendasi hanya menampilkan mata kuliah nonwajib yang lolos aturan akademik dan diurutkan oleh hybrid recommender.
+- KPRS hanya mengubah daftar mata kuliah nonwajib; seluruh mata kuliah wajib dari KRS approved harus tetap dipertahankan.
+
+Penolakan KPRS dengan HTTP 422 ketika payload menghilangkan mata kuliah wajib adalah perilaku backend yang sesuai aturan, bukan bug validasi yang perlu dilonggarkan.
+
+### Perubahan pada branch kerja
+
+Implementasi dilakukan pada branch `fix/mandatory-krs-kprs-20261201`, tanpa mengubah `main`, database production, atau deployment Render.
+
+- Fungsi klasifikasi backend `is_mandatory_course()` menerima data Course maupun data kursus terserialisasi agar validasi dosen/KPRS dan validasi akademik memakai aturan yang sama.
+- Hasil rekomendasi memisahkan mata kuliah wajib dari rekomendasi dan kandidat nonwajib yang ditolak. Mata kuliah wajib yang belum memenuhi prasyarat tetap dipertahankan dalam bucket wajib, tetapi pengajuan diblokir oleh validasi akademik.
+- Validasi KRS mewajibkan semua kode mata kuliah wajib ikut serta dan menolak mata kuliah wajib yang memiliki kondisi akademik terblokir.
+- Endpoint KPRS memeriksa mata kuliah wajib pada KRS approved serta mata kuliah wajib semester target sebelum menerima perubahan.
+- Review dosen memakai classifier yang sama dan memeriksa agar mata kuliah wajib tidak dihilangkan pada hasil KPRS.
+- Frontend menghapus kartu mata kuliah wajib dari bagian rekomendasi, menormalkan item wajib pada draft tersimpan, menampilkan penanda otomatis/terkunci pada Draft KRS, dan menggabungkan mata kuliah wajib ke payload KPRS dari KRS approved.
+- Regression test akademik diperbarui agar fixture memisahkan `mandatory_courses` dari `recommendations`; test tambahan memeriksa mandatory course yang tidak memenuhi prasyarat.
+- Test workflow KPRS diperbarui menggunakan fixture yang berisi satu mata kuliah wajib dan mata kuliah pilihan; payload yang menghilangkan wajib harus mendapat 422, sedangkan perubahan pilihan yang tetap mempertahankan wajib harus dapat diajukan.
+
+Dokumentasi aturan lebih rinci tersedia pada [ATURAN_AKADEMIK_KRS_KPRS.md](ATURAN_AKADEMIK_KRS_KPRS.md).
+
+### Status verifikasi setelah perubahan
+
+**Belum dinyatakan lulus.** Kode dan fixture sudah diperbarui pada branch kerja, tetapi suite pytest, frontend lint/build, browser E2E, dan workflow CI masih harus dijalankan ulang untuk membuktikan hasil perubahan ini. Hasil historis pada bagian pemeriksaan di atas tetap merupakan catatan eksekusi pada tanggal pemeriksaan sebelumnya dan bukan bukti retest branch ini.
+
+PostgreSQL nyata, OCR end-to-end, serta pengujian responsive perlu diverifikasi di environment aman yang sesuai. Tidak ada perubahan database production, merge ke `main`, atau deployment Render pada tahap ini.
