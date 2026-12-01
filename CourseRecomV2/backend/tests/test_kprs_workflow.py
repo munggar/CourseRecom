@@ -171,12 +171,24 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
     }
 
     try:
-        submitted = client.post(
+        omitted_mandatory = client.post(
             '/api/mahasiswa/kprs',
             headers=student_a_headers,
             json={
                 'study_plan_id': plan_id,
                 'course_codes': [replacement_code],
+                'reason': 'Perubahan jadwal kuliah',
+            },
+        )
+        assert omitted_mandatory.status_code == 422, omitted_mandatory.text
+        assert 'mata kuliah wajib' in omitted_mandatory.json()['detail'].lower()
+
+        submitted = client.post(
+            '/api/mahasiswa/kprs',
+            headers=student_a_headers,
+            json={
+                'study_plan_id': plan_id,
+                'course_codes': [mandatory_code, replacement_code],
                 'reason': 'Perubahan jadwal kuliah',
             },
         )
@@ -211,7 +223,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
         while_reserved = client.post(
             '/api/mahasiswa/rencana-studi',
             headers=student_b_headers,
-            json={'course_codes': [replacement_code]},
+            json={'course_codes': [mandatory_code, replacement_code]},
         )
         assert while_reserved.status_code == 409
 
@@ -231,7 +243,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
         student_b_plan = client.post(
             '/api/mahasiswa/rencana-studi',
             headers=student_b_headers,
-            json={'course_codes': [replacement_code]},
+            json={'course_codes': [mandatory_code, replacement_code]},
         )
         assert student_b_plan.status_code == 201, student_b_plan.text
         student_b_plan_id = student_b_plan.json()['id']
@@ -247,7 +259,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
             headers=student_a_headers,
             json={
                 'study_plan_id': plan_id,
-                'course_codes': [replacement_code],
+                'course_codes': [mandatory_code, replacement_code],
                 'reason': 'Perubahan jadwal kuliah',
             },
         )
@@ -265,7 +277,8 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
             KprsRequest.id == second_request.json()['id'],
         ).one()
         assert updated_plan.status == 'approved'
-        assert json.loads(updated_plan.courses_json)[0]['code'] == replacement_code
+        updated_codes = {item['code'] for item in json.loads(updated_plan.courses_json)}
+        assert updated_codes == {mandatory_code, replacement_code}
         assert updated_request.status == 'approved'
         review_audit = db.query(AuditLog).filter(
             AuditLog.actor_id == advisor_id,
@@ -298,7 +311,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
             'kprs_period_start',
             'kprs_period_end',
         ])).delete(synchronize_session=False)
-        db.query(Course).filter(Course.code.in_([original_code, replacement_code])).delete(synchronize_session=False)
+        db.query(Course).filter(Course.code.in_([original_code, replacement_code, mandatory_code])).delete(synchronize_session=False)
         db.query(User).filter(User.id.in_([*student_ids, advisor_id])).delete(synchronize_session=False)
         db.commit()
         db.close()
