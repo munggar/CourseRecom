@@ -484,10 +484,22 @@ function App() {
       && plan.semester === recommendationResult.target_semester
     ));
     if (recommendationResult.status !== 'ready' || hasApprovedPlan) return storedDraftCourses;
-    const requiredCourses = mandatoryRecommendations;
-    const existingCodes = new Set(storedDraftCourses.map((course) => course.code));
+    const requiredCourses = mandatoryRecommendations.map((course) => ({
+      ...course,
+      mandatory: true,
+    }));
+    const requiredByCode = new Map(requiredCourses.map((course) => [course.code, course]));
+    const normalizedStoredCourses = storedDraftCourses.map((course) => {
+      const requiredCourse = requiredByCode.get(course.code);
+      return requiredCourse
+        ? { ...requiredCourse, ...course, mandatory: true }
+        : course;
+    });
+    const existingCodes = new Set(normalizedStoredCourses.map((course) => course.code));
     const missingCourses = requiredCourses.filter((course) => !existingCodes.has(course.code));
-    return missingCourses.length ? [...storedDraftCourses, ...missingCourses] : storedDraftCourses;
+    return missingCourses.length
+      ? [...normalizedStoredCourses, ...missingCourses]
+      : normalizedStoredCourses;
   }, [
     recommendationResult.status,
     recommendationResult.target_semester,
@@ -2002,6 +2014,7 @@ function App() {
     && recommendationResult.target_semester != null
     && plan.semester === recommendationResult.target_semester
   ));
+  const mandatoryKprsCourses = (approvedStudyPlan?.courses || []).filter(isMandatoryCourse);
   const interestDistribution = [...new Set(
     mentees.map((student) => canonicalizeInterests(student.interests || '')).filter(Boolean),
   )].map((interest) => ({
@@ -2909,7 +2922,28 @@ function App() {
                   setKprsDraft((previous) => ({ ...previous, planId: nextId }));
                   setKprsClassSelections(Object.fromEntries((selectedPlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)])));
                 }}><option value="">Pilih</option><option value={approvedStudyPlan.id}>KRS semester {approvedStudyPlan.semester}</option></select></label>
-                <label className="course-edit-field"><span className="muted">Kode mata kuliah baru (pisahkan koma)</span><input value={kprsDraft.courses} onChange={(event) => setKprsDraft((previous) => ({ ...previous, courses: event.target.value }))} /></label>
+                {mandatoryKprsCourses.length > 0 && (
+                  <div className="mandatory-course-note" aria-label="Mata kuliah wajib terkunci pada KPRS">
+                    <strong>Mata kuliah wajib yang akan dipertahankan</strong>
+                    <ul>
+                      {mandatoryKprsCourses.map((course) => (
+                        <li key={course.code}>
+                          {course.code} — {course.name} ({course.sks} SKS)
+                          <span className="mandatory-status">TERKUNCI</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <small>Mata kuliah wajib otomatis disertakan oleh sistem dan tidak dapat diganti atau dihapus.</small>
+                  </div>
+                )}
+                <label className="course-edit-field">
+                  <span className="muted">Daftar kode mata kuliah nonwajib setelah perubahan (pisahkan koma)</span>
+                  <input
+                    value={kprsDraft.courses}
+                    onChange={(event) => setKprsDraft((previous) => ({ ...previous, courses: event.target.value }))}
+                    placeholder="Contoh: TI301, TI312"
+                  />
+                </label>
                 <label className="course-edit-field"><span className="muted">Alasan perubahan</span><textarea rows={3} value={kprsDraft.reason} onChange={(event) => setKprsDraft((previous) => ({ ...previous, reason: event.target.value }))} /></label>
               </div>
               <div className="kprs-class-options">
@@ -3046,28 +3080,7 @@ function App() {
                   </p>
                 </section>
               )}
-              {mandatoryRecommendations.length > 0 && (
-                <section className="mandatory-recommendations" aria-label="Mata kuliah wajib otomatis">
-                  <h3>Mata kuliah wajib (otomatis ditambahkan)</h3>
-                  <p className="muted">Mata kuliah berikut otomatis dimasukkan ke Draft KRS oleh sistem. Kamu tidak perlu memilihnya secara manual.</p>
-                  <div className="recommendation-grid recommendation-grid-mandatory">
-                    {mandatoryRecommendations.map((item) => (
-                    <article className="recommendation-card recommendation-card-mandatory" key={item.code} aria-disabled="true">
-                      <div className="recommendation-heading">
-                        <div>
-                          <h4>{item.name}</h4>
-                          <span className="muted">{item.code} · {item.sks} SKS · Semester {item.semester} · {item.category}</span>
-                        </div>
-                        <span className="mandatory-status">WAJIB · OTOMATIS</span>
-                      </div>
-                      <p className="mandatory-course-note">Mata kuliah wajib sudah ditambahkan ke Draft KRS dan tidak dapat dipilih atau dihapus secara manual.</p>
-                      <button className="btn mandatory-disabled" type="button" disabled>Otomatis masuk Draft KRS</button>
-                    </article>
-                    ))}
-                  </div>
-                </section>
-              )}
-              <h3>Rekomendasi mata kuliah pilihan</h3>
+              <h3>Rekomendasi mata kuliah</h3>
               {optionalRecommendations.length ? (
                 <div className="recommendation-grid">
                   {optionalRecommendations.map((item) => (
@@ -3153,6 +3166,12 @@ function App() {
           <p className="muted">Batas SKS semester ini mengikuti IPK: 24 SKS untuk IPK ≥ 3,35; 22 SKS untuk IPK ≥ 3,00 dan &lt; 3,35; dan 20 SKS untuk IPK di bawah 3,00. Jika IPK belum tersedia, batasnya 20 SKS.</p>
           <div style={{ marginTop: 20 }}>
             <h4>Draft KRS saat ini</h4>
+            {mandatoryRecommendations.length > 0 && !approvedStudyPlan && (
+              <p className="mandatory-course-note">
+                Mata kuliah wajib semester ini sudah otomatis dimasukkan ke Draft KRS dan terkunci.
+                SKS-nya juga dihitung dalam total kuota semester.
+              </p>
+            )}
             {draftCourses.length === 0 ? (
               <p className="muted">Belum ada mata kuliah yang dipilih.</p>
             ) : (
