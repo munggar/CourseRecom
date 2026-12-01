@@ -21,7 +21,7 @@ from app.services.khs_parser import (
     parse_khs_images,
     parse_khs_pdf,
 )
-from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result
+from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result, is_mandatory_course
 from app.services.academic import class_selection_map, earned_credits, latest_attempt_gpa, validate_course_selection
 from app.services.capacity import (
     CapacityError,
@@ -683,10 +683,13 @@ def get_recommendations(
 
 
 def _serialize_study_plan(plan: StudyPlan) -> dict:
+    courses = json.loads(plan.courses_json)
+    for course in courses:
+        course['mandatory'] = is_mandatory_course(course, plan.semester)
     return {
         'id': plan.id,
         'semester': plan.semester,
-        'courses': json.loads(plan.courses_json),
+        'courses': courses,
         'status': plan.status,
         'advisor_note': plan.advisor_note,
         'created_at': plan.created_at.isoformat(),

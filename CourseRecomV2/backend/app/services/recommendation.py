@@ -16,13 +16,44 @@ from datetime import timezone
 
 PASSING_GRADES = settings.get_passing_grades()
 
-def is_mandatory_course(course: Course) -> bool:
-    category = str(course.category or '')
-    description = str(course.description or '')
-    return bool(
-        re.search(r'\bwajib\b', category, flags=re.IGNORECASE)
-        or re.search(r'\bwajib(?:\s+semester\s+\d+)?\b', description, flags=re.IGNORECASE)
+def is_mandatory_course(course: Course | dict, semester: int | None = None) -> bool:
+    if isinstance(course, dict):
+        category = str(course.get('category') or '')
+        description = str(course.get('description') or '')
+        course_semester = semester or course.get('semester')
+    else:
+        category = str(course.category or '')
+        description = str(course.description or '')
+        course_semester = semester or course.semester
+
+    if re.search(r'\bwajib\b', category, flags=re.IGNORECASE):
+        return True
+    labels = list(re.finditer(
+        r'\bwajib\b(?:\s+semester\s+(\d+))?',
+        description,
+        flags=re.IGNORECASE,
+    ))
+    if not labels:
+        return False
+    if course_semester is None:
+        return True
+    return any(
+        not match.group(1) or int(match.group(1)) == int(course_semester)
+        for match in labels
     )
+
+
+def is_enrichment_course(course: Course) -> bool:
+    return 'pengayaan' in _normalize_text(course.category or '')
+
+
+def matches_selected_specialization(course: Course, interests: str) -> bool:
+    category = _normalize_text(course.category or '')
+    if not category.startswith('peminatan '):
+        return False
+    if 'kecerdasan bisnis' not in category and 'manajemen si' not in category:
+        return False
+    return _interest_matches(course.category or '', interests)
 
 
 INTEREST_ALIASES = {
@@ -740,6 +771,13 @@ def build_recommendation_result(db: Session, student: User) -> dict:
     semester_antara.sort(key=lambda item: item['code'])
 
     for course in target_courses:
+        mandatory = is_mandatory_course(course, target_semester)
+        eligible_by_type = (
+            is_enrichment_course(course)
+            or matches_selected_specialization(course, student.interests or '')
+        )
+        if not mandatory and not eligible_by_type:
+            continue
         prereqs = [item.strip() for item in (course.prerequisite_codes or '').split(',') if item.strip()]
         missing_prereqs = [code for code in prereqs if code not in passed_codes]
         course_attempts = attempted.get(course.code, [])
@@ -845,7 +883,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
             'code': course.code,
             'name': course.name,
             'sks': course.sks,
-            'mandatory': is_mandatory_course(course),
+            'mandatory': mandatory,
             'score': score,
             'valid': not blocks,
             'reasons': reasons,
@@ -869,10 +907,10 @@ def build_recommendation_result(db: Session, student: User) -> dict:
                 peer_count_for_course, peer_total
             ),
         }
-        if blocks:
-            rejected.append(item)
-        elif item['mandatory']:
+        if item['mandatory'] and not already_passed:
             mandatory_courses.append(item)
+        elif blocks:
+            rejected.append(item)
         else:
             recommendations.append(item)
 

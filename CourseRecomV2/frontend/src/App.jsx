@@ -102,11 +102,16 @@ const RECOMMENDATION_FACTOR_HINTS = {
   course_pattern: 'Proporsi mahasiswa pembanding yang mengambil mata kuliah tersebut pada semester target.',
 };
 function isMandatoryCourse(course) {
+  if (typeof course.mandatory === 'boolean') return course.mandatory;
   const category = String(course.category || '');
   const description = String(course.description || '');
-  return course.mandatory === true
-    || /\bwajib\b/i.test(category)
-    || /\bwajib(?:\s+semester\s+\d+)?\b/i.test(description);
+  if (/\bwajib\b/i.test(category)) return true;
+  const requiredLabels = [...description.matchAll(/\bwajib\b(?:\s+semester\s+(\d+))?/gi)];
+  if (!requiredLabels.length) return false;
+  const courseSemester = Number(course.semester);
+  return requiredLabels.some((match) => !match[1]
+    || !Number.isFinite(courseSemester)
+    || Number(match[1]) === courseSemester);
 }
 
 function toastTypeFor(message) {

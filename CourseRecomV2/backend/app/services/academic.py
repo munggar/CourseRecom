@@ -61,6 +61,13 @@ def validate_course_selection(
             'Mata kuliah wajib harus tetap ada di KRS: '
             + ', '.join(missing_mandatory)
         )
+    invalid_mandatory = [
+        f"{code}: {recommendations[code].get('reason_block') or 'aturan akademik belum terpenuhi'}"
+        for code in sorted(mandatory_codes & set(codes))
+        if not recommendations[code].get('valid', True)
+    ]
+    if invalid_mandatory:
+        raise ValueError('Mata kuliah wajib belum memenuhi aturan akademik: ' + '; '.join(invalid_mandatory))
     unavailable = [code for code in codes if code not in recommendations]
     if unavailable:
         explanations = [

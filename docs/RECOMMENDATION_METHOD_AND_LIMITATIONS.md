@@ -8,6 +8,14 @@ CourseRecom adalah **sistem pendukung keputusan akademik (Decision Support Syste
 2. **Hybrid recommendation** menggabungkan collaborative filtering berbasis kemiripan mahasiswa dan content-based signals dari data akademik, minat, prasyarat serta katalog kurikulum.
 3. **Validasi server** dijalankan kembali saat draft KRS diajukan dan saat Dosen PA memberi keputusan. Skor rekomendasi tidak dapat melewati aturan akademik.
 
+## Kelayakan katalog STI
+
+- Import katalog membaca `Jenis_MK` ke kategori mata kuliah dan mempertahankan kolom keterangan sebagai deskripsi.
+- Mata kuliah dengan jenis **Matkul Pengayaan** (termasuk label `Pengayaan / Soft Skill`) dapat menjadi rekomendasi pilihan jika aturan prasyarat, nilai, semester, SKS, serta kapasitas mengizinkan.
+- Mata kuliah berjenis **Peminatan Kecerdasan Bisnis** atau **Peminatan Manajemen SI** dapat menjadi rekomendasi hanya ketika jenisnya cocok dengan peminatan mahasiswa. Label legacy **Manajemen Sistem Informasi** dipetakan ke peminatan STI Manajemen Teknologi Informasi.
+- Jenis katalog lain tidak ditawarkan sebagai pilihan/rekomendasi mahasiswa. Mata kuliah wajib tetap dikeluarkan dari pilihan.
+- Keterangan `Wajib Semester N` menentukan penguncian wajib untuk semester target N. Label wajib pada semester lain tidak otomatis mengunci mata kuliah untuk semester ini. Backend menghitung ulang status tersebut saat menyusun rekomendasi, memvalidasi KRS, dan menyerialisasi KRS lama.
+
 ## Bobot faktor bawaan
 
 | Faktor | Bobot bawaan |
