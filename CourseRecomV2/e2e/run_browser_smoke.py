@@ -195,7 +195,7 @@ def run_browser_smoke() -> None:
                     registration_form.get_by_role('textbox', name='NIM', exact=True).fill(manual_nim)
                     registration_form.get_by_role('textbox', name='Nama lengkap', exact=True).fill('Mahasiswa Daftar Manual E2E')
                     registration_form.get_by_role('combobox', name='Program studi', exact=True).select_option(label='Sistem dan Teknologi Informasi')
-                    registration_form.get_by_role('spinbutton', name='Angkatan', exact=True).fill('2022')
+                    registration_form.locator('input[type="number"]').fill('2022')
                     registration_form.get_by_role('textbox', name='Password (minimal 8 karakter)', exact=True).fill(manual_password)
                     registration_form.get_by_role('textbox', name='Konfirmasi password', exact=True).fill(manual_password)
                     registration_form.get_by_role('button', name='Daftar sebagai mahasiswa').click()

@@ -484,10 +484,16 @@ function App() {
       && plan.semester === recommendationResult.target_semester
     ));
     if (recommendationResult.status !== 'ready' || hasApprovedPlan) return storedDraftCourses;
-    const requiredCourses = mandatoryRecommendations;
-    const existingCodes = new Set(storedDraftCourses.map((course) => course.code));
-    const missingCourses = requiredCourses.filter((course) => !existingCodes.has(course.code));
-    return missingCourses.length ? [...storedDraftCourses, ...missingCourses] : storedDraftCourses;
+
+    const storedByCode = new Map(storedDraftCourses.map((course) => [course.code, course]));
+    const requiredCourses = mandatoryRecommendations.map((course) => ({
+      ...(storedByCode.get(course.code) || {}),
+      ...course,
+    }));
+    const requiredCodes = new Set(requiredCourses.map((course) => course.code));
+    const optionalDraftCourses = storedDraftCourses.filter((course) => !requiredCodes.has(course.code));
+
+    return [...requiredCourses, ...optionalDraftCourses];
   }, [
     recommendationResult.status,
     recommendationResult.target_semester,
@@ -1238,21 +1244,46 @@ function App() {
   };
 
   const submitKprs = async () => {
-    const courses = kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
-    if (!kprsDraft.planId || courses.length === 0 || kprsDraft.reason.trim().length < 10) {
-      setActionMessage('Pilih KRS approved, isi mata kuliah, dan alasan KPRS minimal 10 karakter.');
+    const optionalCodes = kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
+    if (!kprsDraft.planId || kprsDraft.reason.trim().length < 10) {
+      setActionMessage('Pilih KRS yang disetujui dan isi alasan KPRS minimal 10 karakter.');
+      return;
+    }
+    if (new Set(optionalCodes).size !== optionalCodes.length) {
+      setActionMessage('Kode mata kuliah nonwajib tidak boleh duplikat.');
+      return;
+    }
+    const sourcePlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
+    if (!sourcePlan || sourcePlan.status !== 'approved') {
+      setActionMessage('KRS yang dipilih tidak ditemukan atau belum disetujui.');
+      return;
+    }
+    const mandatoryCodes = selectedKprsMandatoryCourses.map((course) => course.code);
+    const attemptedMandatoryCodes = optionalCodes.filter((code) => {
+      const originalCourse = sourcePlan.courses?.find((course) => course.code === code);
+      const catalogCourse = curriculumCourses.find((course) => course.code === code);
+      return mandatoryCodes.includes(code)
+        || isMandatoryCourse(originalCourse || {})
+        || isMandatoryCourse(catalogCourse || {});
+    });
+    if (attemptedMandatoryCodes.length > 0) {
+      setActionMessage(`Mata kuliah wajib terkunci dan tidak dapat dimasukkan sebagai pilihan perubahan: ${attemptedMandatoryCodes.join(', ')}.`);
+      return;
+    }
+    const courses = [...new Set([...mandatoryCodes, ...optionalCodes])];
+    if (courses.length === 0) {
+      setActionMessage('Tidak ada mata kuliah yang dapat diajukan untuk perubahan KRS.');
       return;
     }
     if (!studentClassesLoaded) {
       setActionMessage('Daftar kelas untuk semester KRS masih dimuat. Tunggu sampai selesai sebelum mengajukan KPRS.');
       return;
     }
-    const sourcePlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
-    const selections = Object.fromEntries((sourcePlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
+    const selections = Object.fromEntries((sourcePlan.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
     Object.entries(kprsClassSelections).forEach(([code, id]) => { if (id) selections[code] = Number(id); });
     for (const code of courses) {
       const options = studentClasses.filter((section) => section.course_code === code);
-      const previousClassId = sourcePlan?.courses?.find((course) => course.code === code)?.class_id;
+      const previousClassId = sourcePlan.courses?.find((course) => course.code === code)?.class_id;
       const selectedSection = options.find((section) => Number(section.class_id) === Number(selections[code]));
       if (options.length && (!selectedSection || !selectedSection.is_open || (selectedSection.remaining_seats <= 0 && Number(previousClassId) !== Number(selectedSection.class_id)))) {
         setActionMessage(`Pilih kelas paralel yang masih dibuka dan memiliki kursi untuk ${code}.`);
@@ -1265,7 +1296,7 @@ function App() {
         body: JSON.stringify({ study_plan_id: Number(kprsDraft.planId), course_codes: courses, class_selections: selections, reason: kprsDraft.reason.trim() }),
       });
       setKprsRequests(await apiRequest('/mahasiswa/kprs'));
-      setActionMessage('Pengajuan KPRS berhasil dikirim.');
+      setActionMessage('Pengajuan KPRS berhasil dikirim. Mata kuliah wajib tetap dipertahankan.');
     } catch (error) {
       setActionMessage(error.message || 'Pengajuan KPRS gagal.');
     }
@@ -2002,6 +2033,21 @@ function App() {
     && recommendationResult.target_semester != null
     && plan.semester === recommendationResult.target_semester
   ));
+  const selectedKprsPlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
+  const selectedKprsMandatoryCourses = useMemo(() => {
+    if (!selectedKprsPlan) return [];
+    const requiredByCode = new Map();
+    for (const course of selectedKprsPlan.courses || []) {
+      const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
+      if (isMandatoryCourse(course) || isMandatoryCourse(catalogCourse || {})) {
+        requiredByCode.set(course.code, { ...(catalogCourse || {}), ...course });
+      }
+    }
+    for (const course of mandatoryRecommendations) {
+      requiredByCode.set(course.code, { ...(requiredByCode.get(course.code) || {}), ...course });
+    }
+    return [...requiredByCode.values()];
+  }, [selectedKprsPlan, curriculumCourses, mandatoryRecommendations]);
   const interestDistribution = [...new Set(
     mentees.map((student) => canonicalizeInterests(student.interests || '')).filter(Boolean),
   )].map((interest) => ({
@@ -2902,18 +2948,41 @@ function App() {
           {approvedStudyPlan && (
             <section className="study-plan-summary">
               <h3>Pengajuan Perubahan KRS (KPRS)</h3>
+              <p className="muted">Mata kuliah wajib dari KRS yang disetujui akan dipertahankan otomatis dan tidak dapat dihapus atau diganti. Perubahan hanya berlaku untuk mata kuliah nonwajib.</p>
+              {selectedKprsMandatoryCourses.length > 0 && (
+                <div className="mandatory-recommendations" aria-label="Mata kuliah wajib terkunci pada KPRS">
+                  <strong>Mata kuliah wajib yang dipertahankan</strong>
+                  <ul className="draft-course-list">
+                    {selectedKprsMandatoryCourses.map((course) => (
+                      <li key={course.code} className="draft-course-item draft-course-item-mandatory">
+                        <div className="draft-course-main">
+                          <strong>{course.code} — {course.name} ({course.sks} SKS)</strong>
+                          <span className="mandatory-status">WAJIB · TERKUNCI</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="course-edit-grid kprs-edit-grid">
-                <label className="course-edit-field"><span className="muted">KRS approved</span><select value={kprsDraft.planId} onChange={(event) => {
+                <label className="course-edit-field"><span className="muted">KRS disetujui</span><select value={kprsDraft.planId} onChange={(event) => {
                   const nextId = event.target.value;
                   const selectedPlan = studyPlans.find((plan) => plan.id === Number(nextId));
-                  setKprsDraft((previous) => ({ ...previous, planId: nextId }));
+                  const requiredCodes = new Set(mandatoryRecommendations.map((course) => course.code));
+                  const optionalCodes = (selectedPlan?.courses || []).filter((course) => {
+                    const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
+                    return !requiredCodes.has(course.code)
+                      && !isMandatoryCourse(course)
+                      && !isMandatoryCourse(catalogCourse || {});
+                  }).map((course) => course.code);
+                  setKprsDraft((previous) => ({ ...previous, planId: nextId, courses: optionalCodes.join(', ') }));
                   setKprsClassSelections(Object.fromEntries((selectedPlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)])));
                 }}><option value="">Pilih</option><option value={approvedStudyPlan.id}>KRS semester {approvedStudyPlan.semester}</option></select></label>
-                <label className="course-edit-field"><span className="muted">Kode mata kuliah baru (pisahkan koma)</span><input value={kprsDraft.courses} onChange={(event) => setKprsDraft((previous) => ({ ...previous, courses: event.target.value }))} /></label>
+                <label className="course-edit-field"><span className="muted">Kode mata kuliah nonwajib (pisahkan koma)</span><input value={kprsDraft.courses} placeholder="Contoh: IF301, IF302" onChange={(event) => setKprsDraft((previous) => ({ ...previous, courses: event.target.value }))} /><small className="muted">Isi daftar mata kuliah nonwajib setelah perubahan. Mata kuliah wajib tetap disertakan otomatis.</small></label>
                 <label className="course-edit-field"><span className="muted">Alasan perubahan</span><textarea rows={3} value={kprsDraft.reason} onChange={(event) => setKprsDraft((previous) => ({ ...previous, reason: event.target.value }))} /></label>
               </div>
               <div className="kprs-class-options">
-                {kprsDraft.courses.split(',').map((rawCode) => rawCode.trim().toUpperCase()).filter(Boolean).map((code) => {
+                {[...selectedKprsMandatoryCourses.map((course) => course.code), ...kprsDraft.courses.split(',').map((rawCode) => rawCode.trim().toUpperCase()).filter(Boolean)].filter((code, index, list) => list.indexOf(code) === index).map((code) => {
                   const options = studentClasses.filter((section) => section.course_code === code);
                   if (!options.length) return null;
                   const currentPlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
@@ -3046,28 +3115,8 @@ function App() {
                   </p>
                 </section>
               )}
-              {mandatoryRecommendations.length > 0 && (
-                <section className="mandatory-recommendations" aria-label="Mata kuliah wajib otomatis">
-                  <h3>Mata kuliah wajib (otomatis ditambahkan)</h3>
-                  <p className="muted">Mata kuliah berikut otomatis dimasukkan ke Draft KRS oleh sistem. Kamu tidak perlu memilihnya secara manual.</p>
-                  <div className="recommendation-grid recommendation-grid-mandatory">
-                    {mandatoryRecommendations.map((item) => (
-                    <article className="recommendation-card recommendation-card-mandatory" key={item.code} aria-disabled="true">
-                      <div className="recommendation-heading">
-                        <div>
-                          <h4>{item.name}</h4>
-                          <span className="muted">{item.code} · {item.sks} SKS · Semester {item.semester} · {item.category}</span>
-                        </div>
-                        <span className="mandatory-status">WAJIB · OTOMATIS</span>
-                      </div>
-                      <p className="mandatory-course-note">Mata kuliah wajib sudah ditambahkan ke Draft KRS dan tidak dapat dipilih atau dihapus secara manual.</p>
-                      <button className="btn mandatory-disabled" type="button" disabled>Otomatis masuk Draft KRS</button>
-                    </article>
-                    ))}
-                  </div>
-                </section>
-              )}
-              <h3>Rekomendasi mata kuliah pilihan</h3>
+              <h3>Rekomendasi Mata Kuliah</h3>
+              <p className="muted">Daftar ini berisi mata kuliah nonwajib yang diperingkat oleh mesin rekomendasi CourseRecom berdasarkan histori akademik dan data mahasiswa pembanding yang tersedia.</p>
               {optionalRecommendations.length ? (
                 <div className="recommendation-grid">
                   {optionalRecommendations.map((item) => (
@@ -3153,6 +3202,9 @@ function App() {
           <p className="muted">Batas SKS semester ini mengikuti IPK: 24 SKS untuk IPK ≥ 3,35; 22 SKS untuk IPK ≥ 3,00 dan &lt; 3,35; dan 20 SKS untuk IPK di bawah 3,00. Jika IPK belum tersedia, batasnya 20 SKS.</p>
           <div style={{ marginTop: 20 }}>
             <h4>Draft KRS saat ini</h4>
+            {mandatoryRecommendations.length > 0 && !approvedStudyPlan && (
+              <p className="muted">Mata kuliah wajib semester ini sudah dimasukkan otomatis dan terkunci. Total SKS draft sudah menghitung mata kuliah wajib tersebut.</p>
+            )}
             {draftCourses.length === 0 ? (
               <p className="muted">Belum ada mata kuliah yang dipilih.</p>
             ) : (
