@@ -1244,21 +1244,48 @@ function App() {
   };
 
   const submitKprs = async () => {
-    const courses = kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
-    if (!kprsDraft.planId || courses.length === 0 || kprsDraft.reason.trim().length < 10) {
-      setActionMessage('Pilih KRS approved, isi mata kuliah, dan alasan KPRS minimal 10 karakter.');
+    const optionalCodes = kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
+    if (!kprsDraft.planId || kprsDraft.reason.trim().length < 10) {
+      setActionMessage('Pilih KRS yang disetujui dan isi alasan KPRS minimal 10 karakter.');
+      return;
+    }
+    if (new Set(optionalCodes).size !== optionalCodes.length) {
+      setActionMessage('Kode mata kuliah nonwajib tidak boleh duplikat.');
+      return;
+    }
+    const sourcePlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
+    if (!sourcePlan || sourcePlan.status !== 'approved') {
+      setActionMessage('KRS yang dipilih tidak ditemukan atau belum disetujui.');
+      return;
+    }
+    const mandatoryCourses = (sourcePlan.courses || []).filter((course) => {
+      const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
+      return isMandatoryCourse(course) || isMandatoryCourse(catalogCourse || {});
+    });
+    const mandatoryCodes = mandatoryCourses.map((course) => course.code);
+    const attemptedMandatoryCodes = optionalCodes.filter((code) => {
+      const originalCourse = sourcePlan.courses?.find((course) => course.code === code);
+      const catalogCourse = curriculumCourses.find((course) => course.code === code);
+      return isMandatoryCourse(originalCourse || {}) || isMandatoryCourse(catalogCourse || {});
+    });
+    if (attemptedMandatoryCodes.length > 0) {
+      setActionMessage(`Mata kuliah wajib terkunci dan tidak dapat dimasukkan sebagai pilihan perubahan: ${attemptedMandatoryCodes.join(', ')}.`);
+      return;
+    }
+    const courses = [...new Set([...mandatoryCodes, ...optionalCodes])];
+    if (courses.length === 0) {
+      setActionMessage('Tidak ada mata kuliah yang dapat diajukan untuk perubahan KRS.');
       return;
     }
     if (!studentClassesLoaded) {
       setActionMessage('Daftar kelas untuk semester KRS masih dimuat. Tunggu sampai selesai sebelum mengajukan KPRS.');
       return;
     }
-    const sourcePlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
-    const selections = Object.fromEntries((sourcePlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
+    const selections = Object.fromEntries((sourcePlan.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
     Object.entries(kprsClassSelections).forEach(([code, id]) => { if (id) selections[code] = Number(id); });
     for (const code of courses) {
       const options = studentClasses.filter((section) => section.course_code === code);
-      const previousClassId = sourcePlan?.courses?.find((course) => course.code === code)?.class_id;
+      const previousClassId = sourcePlan.courses?.find((course) => course.code === code)?.class_id;
       const selectedSection = options.find((section) => Number(section.class_id) === Number(selections[code]));
       if (options.length && (!selectedSection || !selectedSection.is_open || (selectedSection.remaining_seats <= 0 && Number(previousClassId) !== Number(selectedSection.class_id)))) {
         setActionMessage(`Pilih kelas paralel yang masih dibuka dan memiliki kursi untuk ${code}.`);
@@ -1271,7 +1298,7 @@ function App() {
         body: JSON.stringify({ study_plan_id: Number(kprsDraft.planId), course_codes: courses, class_selections: selections, reason: kprsDraft.reason.trim() }),
       });
       setKprsRequests(await apiRequest('/mahasiswa/kprs'));
-      setActionMessage('Pengajuan KPRS berhasil dikirim.');
+      setActionMessage('Pengajuan KPRS berhasil dikirim. Mata kuliah wajib tetap dipertahankan.');
     } catch (error) {
       setActionMessage(error.message || 'Pengajuan KPRS gagal.');
     }
