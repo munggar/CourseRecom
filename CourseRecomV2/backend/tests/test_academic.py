@@ -43,19 +43,17 @@ def test_earned_credits_count_passed_course_once_even_after_failed_repeat():
     ], {'A', 'C'}) == 5
 
 
-def test_course_selection_requires_every_recommended_mandatory_course(monkeypatch):
+def test_course_selection_requires_every_mandatory_course(monkeypatch):
     from app.services import academic
 
     engine = create_engine('sqlite:///:memory:')
     Base.metadata.create_all(engine)
+    mandatory_courses = [{
+        'code': 'REQ101', 'name': 'Mata Kuliah Wajib', 'sks': 3,
+        'category': 'Pilihan', 'description': 'Mata kuliah wajib kurikulum',
+        'mandatory': True, 'valid': True,
+    }]
     recommendations = [
-        {
-            'code': 'REQ101',
-            'name': 'Mata Kuliah Wajib',
-            'sks': 3,
-            'category': 'Wajib',
-            'mandatory': True,
-        },
         {
             'code': 'ELC101',
             'name': 'Mata Kuliah Pilihan',
@@ -71,6 +69,7 @@ def test_course_selection_requires_every_recommended_mandatory_course(monkeypatc
             'status': 'ready',
             'target_semester': 2,
             'recommendations': recommendations,
+            'mandatory_courses': mandatory_courses,
             'rejected': [],
             'profile': {'kuota_sks': 20},
         },

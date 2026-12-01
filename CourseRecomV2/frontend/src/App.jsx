@@ -29,6 +29,7 @@ const EMPTY_RECOMMENDATIONS = {
   status: 'khs_required',
   profile: null,
   recommendations: [],
+  mandatory_courses: [],
   rejected: [],
   semester_antara: [],
 };
@@ -61,7 +62,7 @@ function canonicalizeInterests(interests) {
 }
 
 function isMandatoryCourse(course) {
-  return course.mandatory === true || String(course.category || '').toLowerCase().includes('wajib');
+  return course?.mandatory === true;
 }
 
 function toastTypeFor(message) {
@@ -172,6 +173,10 @@ function App() {
     [recommendationResult.recommendations],
   );
   const rejectedRecommendations = recommendationResult.rejected || [];
+  const mandatoryCourses = useMemo(
+    () => recommendationResult.mandatory_courses || [],
+    [recommendationResult.mandatory_courses],
+  );
   const [academicHistory, setAcademicHistory] = useState([]);
   const [curriculumCourses, setCurriculumCourses] = useState([]);
   const [curriculumLoaded, setCurriculumLoaded] = useState(false);
@@ -205,7 +210,7 @@ function App() {
   const [kprsRequests, setKprsRequests] = useState([]);
   const [menteeKprsRequests, setMenteeKprsRequests] = useState([]);
   const [kprsReviewNotes, setKprsReviewNotes] = useState({});
-  const [kprsDraft, setKprsDraft] = useState({ planId: '', courses: '', reason: '' });
+  const [kprsDraft, setKprsDraft] = useState({ planId: '', optionalCodes: null, reason: '' });
   const hasPendingStudentPlan = studyPlans.some((plan) => plan.status === 'pending');
   const [studyPlanBusy, setStudyPlanBusy] = useState(false);
   const studyPlanSubmissionRef = useRef(false);
@@ -299,14 +304,15 @@ function App() {
       && plan.semester === recommendationResult.target_semester
     ));
     if (recommendationResult.status !== 'ready' || hasApprovedPlan) return storedDraftCourses;
-    const requiredCourses = recommendations.filter(isMandatoryCourse);
-    const existingCodes = new Set(storedDraftCourses.map((course) => course.code));
-    const missingCourses = requiredCourses.filter((course) => !existingCodes.has(course.code));
-    return missingCourses.length ? [...storedDraftCourses, ...missingCourses] : storedDraftCourses;
+    const requiredCodes = new Set(mandatoryCourses.map((course) => course.code));
+    const savedOptionalCourses = storedDraftCourses.filter((course) => !requiredCodes.has(course.code));
+    const merged = new Map(savedOptionalCourses.map((course) => [course.code, course]));
+    mandatoryCourses.forEach((course) => merged.set(course.code, course));
+    return [...merged.values()];
   }, [
     recommendationResult.status,
     recommendationResult.target_semester,
-    recommendations,
+    mandatoryCourses,
     storedDraftCourses,
     studyPlans,
   ]);
@@ -881,9 +887,13 @@ function App() {
   };
 
   const submitKprs = async () => {
-    const courses = kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
-    if (!kprsDraft.planId || courses.length === 0 || kprsDraft.reason.trim().length < 10) {
-      setActionMessage('Pilih KRS approved, isi mata kuliah, dan alasan KPRS minimal 10 karakter.');
+    const locked = lockedKprsCourses.map((course) => course.code);
+    const initialOptionalCodes = (approvedStudyPlan?.courses || [])
+      .filter((course) => !isMandatoryCourse(course)).map((course) => course.code);
+    const selectedOptionalCodes = kprsDraft.optionalCodes ?? initialOptionalCodes;
+    const courses = [...new Set([...locked, ...selectedOptionalCodes])];
+    if (!kprsDraft.planId || kprsDraft.reason.trim().length < 10) {
+      setActionMessage('Pilih KRS approved dan isi alasan KPRS minimal 10 karakter.');
       return;
     }
     try {
@@ -1252,6 +1262,11 @@ function App() {
     && recommendationResult.target_semester != null
     && plan.semester === recommendationResult.target_semester
   ));
+  const lockedKprsCourses = [...new Map(
+    [...(approvedStudyPlan?.courses || []), ...mandatoryCourses]
+      .filter(isMandatoryCourse)
+      .map((course) => [course.code, course]),
+  ).values()];
   const interestDistribution = INTEREST_OPTIONS.map((interest) => ({
     name: interest,
     count: mentees.filter((student) => canonicalizeInterests(student.interests || '')
@@ -1938,10 +1953,37 @@ function App() {
             <section className="study-plan-summary">
               <h3>Pengajuan Perubahan KRS (KPRS)</h3>
               <div className="course-edit-grid">
-                <label className="course-edit-field"><span className="muted">KRS approved</span><select value={kprsDraft.planId} onChange={(event) => setKprsDraft((previous) => ({ ...previous, planId: event.target.value }))}><option value="">Pilih</option><option value={approvedStudyPlan.id}>KRS semester {approvedStudyPlan.semester}</option></select></label>
-                <label className="course-edit-field"><span className="muted">Kode mata kuliah baru (pisahkan koma)</span><input value={kprsDraft.courses} onChange={(event) => setKprsDraft((previous) => ({ ...previous, courses: event.target.value }))} /></label>
+                <label className="course-edit-field"><span className="muted">KRS approved</span><select value={kprsDraft.planId} onChange={(event) => setKprsDraft((previous) => ({ ...previous, planId: event.target.value, optionalCodes: null }))}><option value="">Pilih</option><option value={approvedStudyPlan.id}>KRS semester {approvedStudyPlan.semester}</option></select></label>
                 <label className="course-edit-field"><span className="muted">Alasan perubahan</span><textarea rows={3} value={kprsDraft.reason} onChange={(event) => setKprsDraft((previous) => ({ ...previous, reason: event.target.value }))} /></label>
               </div>
+              <p className="muted">Mata kuliah wajib dari KRS approved dipertahankan otomatis dan terkunci.</p>
+              <ul>
+                {lockedKprsCourses.map((course) => (
+                  <li key={course.code}>{course.code} — {course.name} ({course.sks} SKS) · Wajib, terkunci</li>
+                ))}
+              </ul>
+              <h4>Mata kuliah pilihan dalam KPRS</h4>
+              {[...new Map([...(approvedStudyPlan.courses || []).filter((course) => !isMandatoryCourse(course)), ...recommendations]
+                .filter((course) => !isMandatoryCourse(course)).map((course) => [course.code, course])).values()].map((course) => (
+                  <label key={course.code} style={{ display: 'block', marginBottom: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={(kprsDraft.optionalCodes ?? (approvedStudyPlan.courses || [])
+                        .filter((item) => !isMandatoryCourse(item)).map((item) => item.code)).includes(course.code)}
+                      onChange={(event) => setKprsDraft((previous) => ({
+                        ...previous,
+                        optionalCodes: (() => {
+                          const initial = (approvedStudyPlan.courses || [])
+                            .filter((item) => !isMandatoryCourse(item)).map((item) => item.code);
+                          const selected = previous.optionalCodes ?? initial;
+                          return event.target.checked
+                            ? [...new Set([...selected, course.code])]
+                            : selected.filter((code) => code !== course.code);
+                        })(),
+                      }))}
+                    /> {course.code} — {course.name} ({course.sks} SKS)
+                  </label>
+                ))}
               <button className="btn primary" type="button" onClick={submitKprs}>Ajukan KPRS</button>
               {kprsRequests.map((request) => (
                 <p key={request.id}>
@@ -1992,9 +2034,10 @@ function App() {
               </div>
               {recommendationResult.model && (
                 <p className="muted model-caption">
-                  Model {recommendationResult.model.version} · {recommendationResult.model.method} · {recommendationResult.model.peer_count} mahasiswa serupa
+                  Model {recommendationResult.model.version} · {recommendationResult.model.method} · mode {recommendationResult.model.mode || (recommendationResult.model.peer_count ? 'hybrid' : 'content_based_fallback')} · {recommendationResult.model.peer_count} mahasiswa serupa
                 </p>
               )}
+              <p className="muted">Mata kuliah wajib semester target otomatis masuk Draft KRS dan terkunci.</p>
               <h3>Kandidat yang lolos aturan akademik</h3>
               {recommendations.length ? recommendations.map((item) => (
                 <article className="recommendation-card" key={item.code}>
@@ -2022,12 +2065,10 @@ function App() {
                   <button
                     className="btn primary"
                     type="button"
-                    disabled={isMandatoryCourse(item) || Boolean(approvedStudyPlan) || draftCourses.some((course) => course.code === item.code)}
+                    disabled={Boolean(approvedStudyPlan) || draftCourses.some((course) => course.code === item.code)}
                     onClick={() => addToDraft(item)}
                   >
-                    {isMandatoryCourse(item)
-                      ? 'Otomatis masuk draft (wajib)'
-                      : approvedStudyPlan
+                    {approvedStudyPlan
                       ? 'KRS sudah disetujui'
                       : draftCourses.some((course) => course.code === item.code) ? 'Sudah di draft' : 'Tambah ke Draft KRS'}
                   </button>
@@ -2073,7 +2114,7 @@ function App() {
                   <li key={course.code} style={{ marginBottom: 8 }}>
                     {course.code} — {course.name} ({course.sks} SKS)
                   <button type="button" className="btn outline" style={{ marginLeft: 8 }} disabled={Boolean(approvedStudyPlan) || isMandatoryCourse(course)} onClick={() => removeFromDraft(course.code)}>
-                    {isMandatoryCourse(course) ? 'Wajib' : 'Hapus'}
+                    {isMandatoryCourse(course) ? 'Wajib · terkunci' : 'Hapus'}
                     </button>
                   </li>
                 ))}

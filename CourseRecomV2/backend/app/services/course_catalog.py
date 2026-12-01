@@ -13,9 +13,9 @@ FIELD_ALIASES = {
     'semester': {'semester'},
     'code': {'code', 'kodemk'},
     'name': {'name', 'namamk'},
-    'category': {'category', 'kategori'},
-    'sks': {'sks'},
-    'prerequisite_text': {'prerequisite', 'prasyarat', 'matakuliahprasyarat', 'prerequisitecodes'},
+    'category': {'category', 'kategori', 'jenis', 'jenismk'},
+    'sks': {'sks', 'bobotmk'},
+    'prerequisite_text': {'prerequisite', 'prasyarat', 'prasyaratmk', 'matakuliahprasyarat', 'prerequisitecodes'},
     'description': {'description', 'keterangan', 'keterangancatatan', 'catatan'},
     'day': {'day', 'hari'},
     'time': {'time', 'waktu'},
@@ -37,6 +37,9 @@ def _normalize_headers(headers: list[object]) -> dict[int, str]:
     normalized: dict[int, str] = {}
     for index, value in enumerate(headers):
         header = _normalized_header(value)
+        if re.fullmatch(r'semester\d+', header):
+            normalized[index] = 'semester'
+            continue
         for field, aliases in FIELD_ALIASES.items():
             if header in aliases:
                 normalized[index] = field
@@ -63,6 +66,17 @@ def _credits(value: object, row_number: int) -> int:
 
 def _read_rows(headers: list[object], data_rows: list[tuple[object, ...]], first_data_row: int) -> list[dict]:
     header_map = _normalize_headers(headers)
+    # Some faculty workbooks leave the trailing notes header blank while
+    # populating that column with labels such as "Wajib Semester 1".
+    if 'description' not in header_map.values():
+        populated_trailing_columns = [
+            index for index in range(len(headers))
+            if index not in header_map
+            and all(index > mapped_index for mapped_index in header_map)
+            and any(index < len(row) and str(row[index] or '').strip() for row in data_rows)
+        ]
+        if populated_trailing_columns:
+            header_map[populated_trailing_columns[-1]] = 'description'
     missing = REQUIRED_FIELDS - set(header_map.values())
     if missing:
         raise ValueError(f'Kolom wajib belum lengkap: {", ".join(sorted(missing))}.')

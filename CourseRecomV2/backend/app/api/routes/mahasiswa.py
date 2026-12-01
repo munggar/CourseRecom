@@ -17,7 +17,7 @@ from app.services.khs_parser import (
     parse_khs_images,
     parse_khs_pdf,
 )
-from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result
+from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result, is_mandatory_course
 from app.services.academic import earned_credits, latest_attempt_gpa, validate_course_selection
 from app.services.capacity import (
     CapacityError,
@@ -440,10 +440,13 @@ def get_recommendations(
 
 
 def _serialize_study_plan(plan: StudyPlan) -> dict:
+    courses = json.loads(plan.courses_json)
+    for course in courses:
+        course['mandatory'] = is_mandatory_course(course)
     return {
         'id': plan.id,
         'semester': plan.semester,
-        'courses': json.loads(plan.courses_json),
+        'courses': courses,
         'status': plan.status,
         'advisor_note': plan.advisor_note,
         'created_at': plan.created_at.isoformat(),
@@ -543,6 +546,18 @@ def submit_kprs(payload: KprsMutation, current_user: User = Depends(require_role
         raise HTTPException(status_code=409, detail='Masih ada pengajuan KPRS aktif.')
     before = json.loads(original.courses_json)
     codes = [code.strip().upper() for code in payload.course_codes]
+    locked_codes = {
+        str(item.get('code', '')).strip().upper()
+        for item in before
+        if is_mandatory_course(item)
+    }
+    missing_locked = sorted(locked_codes - set(codes))
+    if missing_locked:
+        raise HTTPException(
+            status_code=422,
+            detail='Mata kuliah wajib pada KRS approved tidak dapat dihilangkan atau diganti: '
+            + ', '.join(missing_locked),
+        )
     if {item.get('code') for item in before} == set(codes):
         raise HTTPException(status_code=422, detail='Perubahan KPRS harus berbeda dari KRS sebelumnya.')
     try:

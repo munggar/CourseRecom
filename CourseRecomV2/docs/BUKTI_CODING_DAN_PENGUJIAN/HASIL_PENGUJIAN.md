@@ -1,5 +1,23 @@
 # Hasil Pengujian
 
+## Retest terkini — 1 Desember 2026
+
+Hasil bagian ini menggantikan jumlah test lama yang tersimpan di bawah.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Backend compile (`python -m compileall -q app tests`) | Lulus |
+| Full backend pytest, SQLite terisolasi, basetemp workspace | **74 passed, 0 failed** |
+| Frontend `npm run lint` | Lulus tanpa diagnostic |
+| Frontend `npm run build` | Lulus; Vite 8.3.3, 1.896 modul |
+| Rekomendasi wajib | MK kategori/deskripsi wajib dipisahkan dari rekomendasi pilihan |
+| KPRS | Valid mempertahankan wajib; kehilangan/penggantian wajib → 422; alur pilihan/capacity/cancel/review/audit lulus |
+| BUG-CR-001 | Ditutup sebagai fixture/ekspektasi test yang salah, bukan bug validasi |
+
+Full suite dijalankan pada database SQLite sementara dari `tests/conftest.py`; tidak memakai PostgreSQL production. Browser E2E autentikasi, PostgreSQL staging dan OCR Docker belum diuji.
+
+Catatan hasil 3 November di bawah adalah histori pengujian sebelumnya, bukan status saat ini.
+
 ## Lingkup Bukti
 
 Pengujian backend dijalankan pada 3 November 2026 dengan data sintetis dan TestClient. Tidak ada akses atau penulisan secret dalam laporan.

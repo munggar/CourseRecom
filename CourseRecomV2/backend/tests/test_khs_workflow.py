@@ -36,7 +36,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
     db = SessionLocal()
     db.query(Course).filter(Course.code.in_([
         'TST301', 'TST302', 'TST305', 'TST306', '03045026', 'TST309',
-        'TST308', 'TST303', 'TST304',
+        'TST308', 'TST303', 'TST304', 'TST310',
     ])).delete(synchronize_session=False)
     db.query(User).filter(User.nim.in_([nim, 'TESTPEER9001'])).delete(synchronize_session=False)
     db.commit()
@@ -94,10 +94,15 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
         available_semesters='3,5', category='Data', description='Catatan dari katalog.',
         prerequisite_text='PRE001 wajib lulus', prerequisite_codes='PRE001',
     )
+    mandatory_description_course = Course(
+        code='TST310', name='Kursus Wajib dari Deskripsi', sks=3, semester=3,
+        available_semesters='3', category='Data',
+        description='Mata kuliah wajib sesuai kurikulum.',
+    )
     db.add_all([
         student, eligible, missing_prereq, d_grade_prereq, failed_grade_prereq,
         jaringan_course, jaringan_prereq_course, failed_repeat_course,
-        previously_passed, multi_semester_course,
+        previously_passed, multi_semester_course, mandatory_description_course,
     ])
     db.add(peer)
     db.commit()
@@ -219,7 +224,10 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             assert recommendation_data['target_semester'] == 3
             assert recommendation_data['profile']['kuota_sks'] == 24
             recommended_codes = {item['code'] for item in recommendation_data['recommendations']}
+            mandatory_codes = {item['code'] for item in recommendation_data['mandatory_courses']}
             rejected_codes = {item['code'] for item in recommendation_data['rejected']}
+            assert 'TST310' in mandatory_codes
+            assert 'TST310' not in recommended_codes
             assert 'TST301' in recommended_codes
             similar_course = next(
                 item for item in recommendation_data['recommendations']
@@ -297,7 +305,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             submission = client.post(
                 '/api/mahasiswa/rencana-studi',
                 headers=headers,
-                json={'course_codes': ['TST301']},
+                    json={'course_codes': ['TST301', 'TST310']},
             )
             assert submission.status_code == 201, submission.text
             submitted_plan = submission.json()
@@ -335,7 +343,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
         db.query(StudentRecord).filter(StudentRecord.student_id == peer_id).delete()
         db.query(Course).filter(Course.code.in_([
             'TST301', 'TST302', 'TST303', 'TST304', 'TST305', 'TST306',
-            'TST308', 'TST309', '03045026',
+            'TST308', 'TST309', 'TST310', '03045026',
         ])).delete(synchronize_session=False)
         db.query(AuditLog).filter(AuditLog.actor_id.in_([student_id, peer_id])).delete(
             synchronize_session=False,

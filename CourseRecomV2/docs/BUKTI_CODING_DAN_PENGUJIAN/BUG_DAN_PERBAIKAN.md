@@ -1,36 +1,20 @@
-# Bug dan Perbaikan
+# Bug dan Perbaikan CourseRecom
 
-## Catatan Status
+## BUG-CR-001 — Fixture menghapus mata kuliah wajib pada KPRS
 
-Pada pengujian suite backend aktual, tidak ada kegagalan yang dapat direproduksi pada implementasi CourseRecom yang diuji. Oleh karena itu tidak ada bug runtime yang berhasil diperbaiki dalam sesi ini. Temuan berikut adalah gap atau kondisi yang masih memerlukan bukti tambahan.
+- **Status:** Selesai; bukan bug validasi produk.
+- **Aturan:** MK wajib dalam kurikulum semester harus tetap ada. Backend mengembalikan HTTP 422 jika pengajuan KPRS menghilangkan atau menggantinya.
+- **Akar penyebab test:** Fixture lama memberi kategori `Wajib` pada MK pengganti dan mengirim hanya kode MK pengganti. KRS approved berisi MK wajib lain. Test mengharapkan 201 untuk payload yang memang melanggar aturan.
+- **Perbaikan:** Fixture sekarang memiliki MK wajib, MK pilihan awal, dan MK pilihan pengganti. Test valid mengirim MK wajib bersama pilihan baru; skenario kehilangan dan penggantian wajib tetap mengharapkan 422.
+- **Perubahan produk terkait:** hasil rekomendasi server memisahkan `mandatory_courses`, `recommendations` nonwajib yang lolos, dan `rejected`; validator KRS/KPRS mengharuskan kewajiban. UI draft mengunci MK wajib dan UI KPRS hanya mengubah pilihan.
+- **Retest:** backend compile lulus, full pytest 74 passed; frontend lint dan build lulus. KPRS test memeriksa prasyarat, kuota/kapasitas, pembatalan, review PA, KRS tetap, dan audit.
 
-| ID | Deskripsi | Lokasi | Prioritas | Penyebab | Langkah reproduksi | Tindakan | Hasil pengujian ulang |
-|---|---|---|---|---|---|---|---|
-| BUG-WP-001 | Fitur inti WarungPintar tidak tersedia pada workspace | Root workspace dan source frontend/backend | Critical | Workspace berisi CourseRecom dan tidak mempunyai domain warung | Cari istilah kasir, produk, stok, penjualan; tidak ada hasil pada source backend | Buka workspace WarungPintar yang benar sebelum pengujian feature warung | **BLOCKED**; belum ada implementasi untuk diuji ulang |
-| GAP-001 | PDF draft/rekomendasi belum tersedia | `frontend/src/App.jsx`; route `backend/app/api/routes/*.py` | High | Tidak ada generator atau endpoint download PDF | Buka fitur draft dan cari tombol/route unduh PDF; tidak ditemukan | Persyaratan perlu dipenuhi atau dikonfirmasi sebagai di luar scope tugas; tambahkan test download yang aman | Belum dilakukan perbaikan pada kode; suite backend tetap 34 pass |
-| GAP-002 | Database outage belum diuji | `backend/app/database.py` | High | Tidak ada skenario terisolasi yang memutus database pada sesi ini | Konfigurasikan database unavailable lalu panggil endpoint protected | Tambah test koneksi gagal dan verifikasi response tidak mengungkap detail rahasia | **BELUM DIUJI** |
-| GAP-003 | Failure Gemini belum memiliki bukti nyata | `backend/app/ai_explainer.py` | Medium | Integrasi eksternal tidak dipanggil sebagai jalur utama dan belum dimock | Set layanan upstream ke timeout/error lalu jalankan rekomendasi | Mock error upstream dan verifikasi fallback/penanganan error | **BELUM DIUJI** |
-| GAP-004 | Browser E2E dan responsivitas belum dibuktikan | `frontend/src/App.jsx`; `frontend/src/App.css` | High | Browser belum dibagikan dan repository belum mempunyai test browser terkonfigurasi | Jalankan alur UI desktop/mobile; tidak dapat dieksekusi dalam sesi ini | Tambahkan/test dengan Playwright pada viewport sintetis | **BLOCKED/ BELUM DIUJI** |
+## Batas verifikasi yang masih terbuka
 
-## Verifikasi Perbaikan Existing Double Submit
+- Browser E2E terautentikasi dan responsivitas desktop/tablet/mobile belum dijalankan.
+- PostgreSQL staging/migrasi dan OCR Poppler/Tesseract dalam Docker belum diuji.
+- Deployment dan database production tidak diubah.
 
-Partial unique index dan penanganan `IntegrityError` adalah perbaikan yang sudah ada sebelum paket bukti ini disiapkan.
+## Kebijakan pelaporan
 
-Lokasi:
-
-- `backend/app/models.py`
-- `backend/app/api/routes/mahasiswa.py`
-- `frontend/src/App.jsx`
-- `backend/tests/test_database_config.py`
-
-Pengujian ulang:
-
-```text
-34 passed, 162 warnings
-```
-
-Test khusus partial unique index pada suite database lulus. Tidak ada bukti screenshot sebelum/perbaikan pada browser UI; bukti saat ini adalah hasil test database dan source.
-
-## Tidak Ada Klaim 100% Bebas Bug
-
-Dokumen ini tidak menyatakan aplikasi bebas bug. Kondisi database, layanan eksternal, browser desktop/mobile, dan PDF masih memerlukan bukti manual atau automated test tambahan.
+BUG-CR-001 tidak dihitung sebagai bug runtime. Validasi 422 pada payload yang menghilangkan MK wajib adalah perilaku yang diharapkan dan dipertahankan.

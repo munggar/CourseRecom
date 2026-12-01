@@ -19,29 +19,42 @@ const plan = await apiRequest('/mahasiswa/rencana-studi', {
 
 Fungsi menahan submit kedua pada satu instance React dan mengirim kode mata kuliah ke backend.
 
-## Pengajuan KRS dan Validasi Backend
+## Pemisahan MK Wajib dan Rekomendasi Pilihan
 
-File: `backend/app/api/routes/mahasiswa.py`, fungsi `submit_study_plan`.
+File: `backend/app/services/recommendation.py`, fungsi `build_recommendation_result`.
 
 ```python
-if db.query(StudyPlan).filter(
-    StudyPlan.student_id == current_user.id,
-    StudyPlan.status == 'pending',
-).first():
-    raise HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail='Rencana studi masih menunggu review dosen PA.',
-    )
-
-unavailable_codes = sorted(set(payload.course_codes) - set(recommendations_by_code))
-if unavailable_codes:
-    raise HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        detail=f'Mata kuliah bukan rekomendasi valid untuk semester ini: {", ".join(unavailable_codes)}.',
-    )
+if mandatory:
+    if not already_passed:
+        mandatory_courses.append(item)
+elif blocks:
+    rejected.append(item)
+else:
+    recommendations.append(item)
 ```
 
-Kode membuktikan bahwa backend memeriksa pending, menghitung rekomendasi valid, lalu menolak kode yang tidak valid.
+Setiap mata kuliah hanya masuk ke kewajiban, kandidat pilihan layak, atau kandidat pilihan ditolak. Skor tetap dihitung oleh model yang ada.
+
+## Validasi KRS dan Penguncian KPRS
+
+File: `backend/app/services/academic.py` dan `backend/app/api/routes/mahasiswa.py`.
+
+```python
+missing_mandatory = sorted(mandatory_codes - set(codes))
+if missing_mandatory:
+    raise ValueError('Mata kuliah wajib harus tetap ada di KRS: ' + ', '.join(missing_mandatory))
+
+locked_codes = {
+    str(item.get('code', '')).strip().upper()
+    for item in before
+    if is_mandatory_course(item)
+}
+missing_locked = sorted(locked_codes - set(codes))
+if missing_locked:
+    raise HTTPException(status_code=422, detail='Mata kuliah wajib pada KRS approved tidak dapat dihilangkan atau diganti: ' + ', '.join(missing_locked))
+```
+
+Validasi server melindungi pengajuan meskipun UI dilewati. Pemilihan KPRS di frontend mengirimkan kode wajib dari KRS approved bersama pilihan yang dapat diubah.
 
 ## Kuota SKS
 

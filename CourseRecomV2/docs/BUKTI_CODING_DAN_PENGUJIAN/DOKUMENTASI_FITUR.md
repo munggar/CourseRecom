@@ -42,8 +42,12 @@ Sebagai admin Prodi, saya ingin mengelola katalog mata kuliah dan prasyarat, seh
 - Mahasiswa dapat login dan memuat profil akademik.
 - Mahasiswa dapat mengunggah dan mengonfirmasi KHS.
 - Sistem menampilkan skor dan alasan untuk kandidat rekomendasi.
+- Rekomendasi hanya memuat mata kuliah nonwajib yang lolos aturan akademik; kandidat tidak layak disajikan terpisah beserta alasan.
+- Mata kuliah wajib target diambil dari katalog, otomatis dimasukkan ke draft, dan tidak dapat dihapus.
+- Total kuota SKS menghitung mata kuliah wajib dan pilihan bersama-sama.
 - Mata kuliah yang melanggar prasyarat atau kuota tidak dapat diajukan.
-- Mahasiswa dapat memilih mata kuliah valid ke draft KRS.
+- KPRS mempertahankan seluruh mata kuliah wajib pada KRS approved; mahasiswa hanya dapat mengubah pilihan.
+- Dosen PA meninjau KPRS; perubahan status, reviewer dan catatan dicatat dalam audit.
 - Mahasiswa tidak dapat membuat dua rencana `pending` secara bersamaan.
 - Sistem menyimpan KRS sebagai `StudyPlan` pada database.
 - Dosen PA dapat melihat rencana.
@@ -62,6 +66,8 @@ Sebagai admin Prodi, saya ingin mengelola katalog mata kuliah dan prasyarat, seh
 | Review dosen | Status `approved` atau `revision` dan catatan revisi |
 | Admin katalog | Data mata kuliah, SKS, semester, kategori, prasyarat, dan jadwal |
 
+Impor Excel admin menerima format kurikulum dengan kolom `SEMESTER 1`, `Kode_MK`, `Nama_MK`, `Jenis_MK`, `Bobot_MK`, dan `Prasyarat_MK`. Kolom keterangan terakhir boleh tidak memiliki judul; isi seperti `Wajib Semester 1` dipertahankan sebagai deskripsi agar klasifikasi mata kuliah wajib tetap tersedia. Baris MK yang berulang pada semester berbeda digabung menjadi satu kode dengan daftar semester penawaran.
+
 Contoh nilai sintetis hanya boleh digunakan sebagai data pengujian. Jangan memasukkan kredensial nyata atau password akun produksi ke screenshot atau dokumentasi.
 
 ## Proses
@@ -70,13 +76,22 @@ Contoh nilai sintetis hanya boleh digunakan sebagai data pengujian. Jangan memas
 2. Backend memverifikasi identitas dan role.
 3. Mahasiswa mengunggah/mengonfirmasi KHS.
 4. Backend membaca riwayat akademik dan profil.
-5. Engine rekomendasi menghitung faktor skor, prasyarat, kuota, dan kandidat ditolak.
-6. Frontend menyimpan draft lokal dan memvalidasi duplikasi serta total SKS.
-7. Backend memvalidasi ulang kode yang dikirim dan kuota.
+5. Engine rekomendasi menghitung faktor model; hasil dipisah menjadi kewajiban, rekomendasi pilihan layak, dan pilihan yang ditolak.
+6. Frontend menggabungkan daftar wajib dari server dengan draft tersimpan, lalu mengunci kewajiban dan menampilkan total SKS gabungan.
+7. Backend memvalidasi ulang seluruh kode, prasyarat, daftar wajib, kuota, jadwal, kelas, dan kapasitas.
 8. Backend menyimpan `StudyPlan` berstatus `pending`.
 9. Database memastikan satu rencana pending untuk mahasiswa.
 10. Dosen PA mengambil daftar rencana dan memperbarui status/catatan.
 11. Frontend memperbarui tampilan status mahasiswa dan dosen.
+
+### Perubahan KRS (KPRS)
+
+1. Mahasiswa memilih KRS yang sudah disetujui.
+2. Mata kuliah wajib ditampilkan sebagai item terkunci dan otomatis tetap ada di payload.
+3. Mahasiswa hanya mengubah mata kuliah nonwajib melalui pilihan pada UI.
+4. Backend menolak kode wajib yang dihilangkan/diganti dan menjalankan kembali validasi akademik serta kapasitas.
+5. Pengajuan pending menyimpan snapshot `before`/`after` dan alasan. Pembatalan melepas reservasi tanpa mengubah KRS approved.
+6. Dosen PA menyetujui atau menolak perubahan; status, reviewer, catatan, dan tindakan audit tersimpan.
 
 ## Penyimpanan
 

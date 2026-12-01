@@ -39,6 +39,15 @@ INTEREST_ALIASES = {
 }
 
 
+def is_mandatory_course(course: Course | dict) -> bool:
+    """Canonical academic classification shared by recommendations and validation."""
+    if isinstance(course, dict):
+        category = course.get('category') or ''
+        description = course.get('description') or ''
+        return course.get('mandatory') is True or 'wajib' in f'{category} {description}'.casefold()
+    return 'wajib' in f'{course.category or ""} {course.description or ""}'.casefold()
+
+
 def _passed(record: StudentRecord) -> bool:
     return record.grade.upper() in PASSING_GRADES
 
@@ -229,6 +238,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
             'target_semester': None,
             'model': None,
             'recommendations': [],
+            'mandatory_courses': [],
             'rejected': [],
             'semester_antara': [],
         }
@@ -282,6 +292,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
     ]
 
     recommendations = []
+    mandatory_courses = []
     rejected = []
     grades_by_code = {}
     latest_attempts = {}
@@ -382,11 +393,12 @@ def build_recommendation_result(db: Session, student: User) -> dict:
             'course_pattern': frequency_score,
         }
         score = round(100 * sum(weights[key] * factors[key] for key in weights), 1)
+        mandatory = is_mandatory_course(course)
         item = {
             'code': course.code,
             'name': course.name,
             'sks': course.sks,
-            'mandatory': 'wajib' in (course.category or '').casefold(),
+            'mandatory': mandatory,
             'score': score,
             'valid': not blocks,
             'reasons': reasons,
@@ -399,12 +411,16 @@ def build_recommendation_result(db: Session, student: User) -> dict:
             'peer_count': peer_count_for_course,
             'peer_total': peer_total,
         }
-        if blocks:
+        if mandatory:
+            if not already_passed:
+                mandatory_courses.append(item)
+        elif blocks:
             rejected.append(item)
         else:
             recommendations.append(item)
 
     recommendations.sort(key=lambda item: item['score'], reverse=True)
+    mandatory_courses.sort(key=lambda item: item['code'])
     rejected.sort(key=lambda item: item['score'], reverse=True)
     latest_model = (
         db.query(RecommendationModelVersion)
@@ -413,7 +429,8 @@ def build_recommendation_result(db: Session, student: User) -> dict:
     )
     model_info = {
         'version': latest_model.version if latest_model else 'similarity-cold-start',
-        'method': latest_model.method if latest_model else 'Content-based + similarity-based collaborative filtering',
+        'method': (latest_model.method if latest_model else 'Hybrid content-based + collaborative filtering') if peer_count else 'Content-based fallback',
+        'mode': 'hybrid' if peer_count else 'content_based_fallback',
         'dataset_size': latest_model.dataset_size if latest_model else len(records),
         'peer_count': peer_count,
         'weights': weights,
@@ -451,6 +468,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
         'target_semester': target_semester,
         'model': model_info,
         'recommendations': recommendations,
+        'mandatory_courses': mandatory_courses,
         'rejected': rejected,
         'semester_antara': semester_antara,
     }

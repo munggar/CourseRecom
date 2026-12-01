@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy.orm import Session
 
 from app.models import Course, User
-from app.services.recommendation import build_recommendation_result
+from app.services.recommendation import build_recommendation_result, is_mandatory_course
 from app.services.validation import has_schedule_conflict
 
 
@@ -26,19 +26,30 @@ def validate_course_selection(
         raise ValueError('Semester rencana studi tidak sesuai dengan semester rekomendasi.')
 
     recommendations = {item['code']: item for item in result['recommendations']}
+    mandatory_courses = result.get('mandatory_courses', [])
+    mandatory_by_code = {item['code']: item for item in mandatory_courses}
     rejected = {item['code']: item for item in result['rejected']}
-    mandatory_codes = {
-        code for code, item in recommendations.items()
-        if item.get('mandatory') is True
-        or 'wajib' in str(item.get('category') or '').casefold()
-    }
+    # Defensively recognize older/mocked payloads, while the recommender emits
+    # one canonical mandatory_courses collection for current responses.
+    mandatory_by_code.update({
+        code: item for code, item in recommendations.items() if is_mandatory_course(item)
+    })
+    mandatory_codes = set(mandatory_by_code)
     missing_mandatory = sorted(mandatory_codes - set(codes))
     if missing_mandatory:
         raise ValueError(
             'Mata kuliah wajib harus tetap ada di KRS: '
             + ', '.join(missing_mandatory)
         )
-    unavailable = [code for code in codes if code not in recommendations]
+    invalid_mandatory = [
+        f"{code}: {mandatory_by_code[code].get('reason_block') or 'aturan akademik belum terpenuhi'}"
+        for code in sorted(mandatory_codes & set(codes))
+        if not mandatory_by_code[code].get('valid', True)
+    ]
+    if invalid_mandatory:
+        raise ValueError('Mata kuliah wajib belum dapat diambil: ' + '; '.join(invalid_mandatory))
+    selectable = {**recommendations, **mandatory_by_code}
+    unavailable = [code for code in codes if code not in selectable]
     if unavailable:
         explanations = [
             f"{code}: {rejected[code]['reason_block']}"
@@ -52,7 +63,7 @@ def validate_course_selection(
             + ', '.join(unavailable)
         )
 
-    selected = [recommendations[code] for code in codes]
+    selected = [selectable[code] for code in codes]
     quota = result['profile']['kuota_sks']
     total_sks = sum(course['sks'] for course in selected)
     if total_sks > quota:

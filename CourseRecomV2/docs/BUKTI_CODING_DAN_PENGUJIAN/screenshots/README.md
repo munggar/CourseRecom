@@ -1,0 +1,1 @@
+Screenshot aktual tidak tersimpan sebagai berkas. Browser QA menampilkan tangkapan layar halaman login production, tetapi API screenshot yang tersedia tidak menyediakan ekspor file lokal. Tidak ada gambar sintetis yang dibuat atau diklaim sebagai bukti.
