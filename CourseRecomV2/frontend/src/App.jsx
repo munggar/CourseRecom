@@ -1250,9 +1250,11 @@ function App() {
   };
 
   const submitKprs = async () => {
-    const courses = kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
-    if (!kprsDraft.planId || courses.length === 0 || kprsDraft.reason.trim().length < 10) {
-      setActionMessage('Pilih KRS approved, isi mata kuliah, dan alasan KPRS minimal 10 karakter.');
+    const requestedOptionalCodes = [...new Set(
+      kprsDraft.courses.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean),
+    )];
+    if (!kprsDraft.planId || kprsDraft.reason.trim().length < 10) {
+      setActionMessage('Pilih KRS approved dan isi alasan KPRS minimal 10 karakter.');
       return;
     }
     if (!studentClassesLoaded) {
@@ -1260,24 +1262,70 @@ function App() {
       return;
     }
     const sourcePlan = studyPlans.find((plan) => plan.id === Number(kprsDraft.planId));
-    const selections = Object.fromEntries((sourcePlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
-    Object.entries(kprsClassSelections).forEach(([code, id]) => { if (id) selections[code] = Number(id); });
-    for (const code of courses) {
+    if (!sourcePlan || sourcePlan.status !== 'approved') {
+      setActionMessage('KRS approved tidak ditemukan. Muat ulang data sebelum mengajukan KPRS.');
+      return;
+    }
+
+    const lockedCourses = (sourcePlan.courses || []).filter(isMandatoryCourse);
+    const lockedCodes = new Set(lockedCourses.map((course) => course.code.toUpperCase()));
+    const attemptedLockedCodes = requestedOptionalCodes.filter((code) => lockedCodes.has(code));
+    if (attemptedLockedCodes.length) {
+      setActionMessage(
+        'Mata kuliah wajib ' + attemptedLockedCodes.join(', ') + ' otomatis dipertahankan dan tidak dapat diganti melalui KPRS.',
+      );
+      return;
+    }
+
+    const courseCodes = [...new Set([
+      ...lockedCourses.map((course) => course.code.toUpperCase()),
+      ...requestedOptionalCodes,
+    ])];
+    if (!courseCodes.length) {
+      setActionMessage('Tidak ada mata kuliah pada KRS yang dapat diajukan untuk perubahan.');
+      return;
+    }
+
+    const selections = Object.fromEntries(
+      (sourcePlan.courses || [])
+        .filter((course) => course.class_id)
+        .map((course) => [course.code, Number(course.class_id)]),
+    );
+    Object.entries(kprsClassSelections).forEach(([code, id]) => {
+      const normalizedCode = code.toUpperCase();
+      if (id && !lockedCodes.has(normalizedCode) && requestedOptionalCodes.includes(normalizedCode)) {
+        selections[code] = Number(id);
+      }
+    });
+    const classSelections = Object.fromEntries(
+      courseCodes.filter((code) => selections[code]).map((code) => [code, selections[code]]),
+    );
+
+    for (const code of courseCodes) {
       const options = studentClasses.filter((section) => section.course_code === code);
-      const previousClassId = sourcePlan?.courses?.find((course) => course.code === code)?.class_id;
-      const selectedSection = options.find((section) => Number(section.class_id) === Number(selections[code]));
-      if (options.length && (!selectedSection || !selectedSection.is_open || (selectedSection.remaining_seats <= 0 && Number(previousClassId) !== Number(selectedSection.class_id)))) {
-        setActionMessage(`Pilih kelas paralel yang masih dibuka dan memiliki kursi untuk ${code}.`);
+      const previousClassId = sourcePlan.courses?.find((course) => course.code === code)?.class_id;
+      const selectedSection = options.find((section) => Number(section.class_id) === Number(classSelections[code]));
+      if (options.length && (!selectedSection || !selectedSection.is_open || (
+        selectedSection.remaining_seats <= 0
+        && Number(previousClassId) !== Number(selectedSection.class_id)
+      ))) {
+        setActionMessage('Pilih kelas paralel yang masih dibuka dan memiliki kursi untuk ' + code + '.');
         return;
       }
     }
+
     try {
       await apiRequest('/mahasiswa/kprs', {
         method: 'POST',
-        body: JSON.stringify({ study_plan_id: Number(kprsDraft.planId), course_codes: courses, class_selections: selections, reason: kprsDraft.reason.trim() }),
+        body: JSON.stringify({
+          study_plan_id: Number(kprsDraft.planId),
+          course_codes: courseCodes,
+          class_selections: classSelections,
+          reason: kprsDraft.reason.trim(),
+        }),
       });
       setKprsRequests(await apiRequest('/mahasiswa/kprs'));
-      setActionMessage('Pengajuan KPRS berhasil dikirim.');
+      setActionMessage('Pengajuan KPRS berhasil dikirim. Mata kuliah wajib tetap dipertahankan.');
     } catch (error) {
       setActionMessage(error.message || 'Pengajuan KPRS gagal.');
     }
