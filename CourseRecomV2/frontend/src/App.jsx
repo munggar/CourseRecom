@@ -4202,6 +4202,7 @@ function App() {
                   <span className="muted">Angkatan</span>
                   <input
                     required
+                    aria-label="Angkatan"
                     type="number"
                     min="1900"
                     max={academicYear.max_angkatan}
