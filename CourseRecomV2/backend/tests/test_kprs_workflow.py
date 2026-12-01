@@ -80,6 +80,7 @@ def test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats(monkeyp
             is_active=True,
         ),
     ])
+    db.flush()
     for student in (student_a, student_b):
         db.add(KhsDocument(
             student_id=student.id,
