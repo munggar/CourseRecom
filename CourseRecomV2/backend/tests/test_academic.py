@@ -51,18 +51,22 @@ def test_course_selection_requires_every_recommended_mandatory_course(monkeypatc
     Base.metadata.create_all(engine)
     recommendations = [
         {
-            'code': 'REQ101',
-            'name': 'Mata Kuliah Wajib',
-            'sks': 3,
-            'category': 'Wajib',
-            'mandatory': True,
-        },
-        {
             'code': 'ELC101',
             'name': 'Mata Kuliah Pilihan',
             'sks': 3,
             'category': 'Pilihan',
             'mandatory': False,
+            'valid': True,
+        },
+    ]
+    mandatory_courses = [
+        {
+            'code': 'REQ101',
+            'name': 'Mata Kuliah Wajib',
+            'sks': 3,
+            'category': 'Wajib',
+            'mandatory': True,
+            'valid': True,
         },
     ]
     monkeypatch.setattr(
@@ -72,6 +76,7 @@ def test_course_selection_requires_every_recommended_mandatory_course(monkeypatc
             'status': 'ready',
             'target_semester': 2,
             'recommendations': recommendations,
+            'mandatory_courses': mandatory_courses,
             'rejected': [],
             'profile': {'kuota_sks': 20},
         },
