@@ -1,6 +1,6 @@
 # Hasil Pemeriksaan Teknis CourseRecom
 
-**Tanggal pemeriksaan:** 10 November 2026  
+**Tanggal pemeriksaan:** 1 Desember 2026  
 **Cakupan:** endpoint dan akses peran, database, dokumen, OCR, Gemini, startup, persistence, serta tes backend.
 
 ## Ringkasan
@@ -14,7 +14,10 @@
 | Gemini | Opsional | Tanpa API key, penjelasan menggunakan fallback lokal. |
 | Startup dan health check | Migrasi/seed berjalan saat startup; health endpoint tersedia | `/api/health` tidak memeriksa koneksi database setelah aplikasi berjalan. |
 | Persistence container | Disiapkan | Compose lokal menggunakan volume PostgreSQL; deployment cloud mengandalkan database eksternal yang persisten. |
-| Tes alur dan migrasi | **72 lulus, 1 gagal** | Kegagalan pada tes workflow KPRS; tes migrasi dan tes KHS/KRS resmi yang dijalankan lulus. |
+| Tes backend dan migrasi | **123 lulus, 0 gagal** | GitHub Actions pada commit `3ad8263`; seluruh suite pytest lulus. Database PostgreSQL nyata tetap belum diuji. |
+| Frontend lint/build | **Lulus** | Kedua job `npm run lint` dan `npm run build` pada CI berhasil. |
+| Browser E2E smoke | **Lulus** | Smoke journey login Admin, template kelas, impor roster, login mahasiswa, akses halaman Upload KHS, dan registrasi manual berhasil. Bukan full E2E alur KRS/KPRS. |
+| Paket submission | **Lulus** | Arsip dibangun dan diperiksa agar direktori dependency serta file environment rahasia tidak ikut terpaket. |
 
 ## Rincian
 
@@ -99,33 +102,46 @@ Referensi: [main.py](../backend/app/main.py), [config.py](../backend/app/config.
 
 ### 8. Hasil tes alur mahasiswa, dosen, admin, dan migrasi
 
-Perintah yang dijalankan:
+**Retest:** 1 Desember 2026 melalui GitHub Actions workflow `CourseRecom checks`, run [#199](https://github.com/munggar/CourseRecom/actions/runs/46600201264), commit `3ad8263a3653d8e4de7e5e3ee7fed3716d9c38e5`.
+
+Hasil aktual:
 
 ```text
-cd CourseRecomV2/backend
-python -m pytest -q
+123 passed, 22 warnings in 52.93s
 ```
 
-Hasil:
+Kegagalan KPRS yang tercatat pada pemeriksaan sebelumnya telah ditelusuri terhadap aturan akademik resmi yang kini dikonfirmasi: seluruh mata kuliah wajib pada KRS harus tetap ada dan tidak boleh diganti atau dihilangkan. Karena itu, HTTP `422` saat payload KPRS menghilangkan mata kuliah wajib adalah **penolakan yang benar**, bukan bug validasi backend.
 
-```text
-72 passed, 1 failed
-```
+Perbaikan yang dilakukan pada branch kerja:
+- Fixture `test_kprs_workflow.py` sekarang memuat mata kuliah wajib eksplisit pada KRS approved.
+- Pengajuan KPRS yang menghilangkan mata kuliah wajib diuji harus menghasilkan `422`.
+- Pengajuan KPRS yang mengganti mata kuliah pilihan sambil mempertahankan mata kuliah wajib diuji harus menghasilkan `201`.
+- Setelah Dosen PA menyetujui KPRS, test memastikan mata kuliah wajib tetap berada pada KRS utama dan audit trail tercatat.
+- `test_student_krs_lifecycle.py` memastikan mata kuliah wajib tidak ikut masuk ke daftar rekomendasi pilihan.
 
-Kegagalan:
+Hasil CI pada commit terbaru:
+- Backend pytest: **123 passed, 0 failed** (22 warning).
+- Frontend `npm run lint`: **lulus**.
+- Frontend `npm run build`: **lulus**.
+- Browser E2E smoke: **lulus**. Skenario smoke memeriksa login Admin, unduh template kelas, impor roster, login mahasiswa, akses halaman Upload KHS, serta registrasi manual. Ini bukan pengujian browser lengkap alur rekomendasi → Draft KRS → pengajuan KRS → review dosen → KPRS.
+- Submission package: **lulus**, arsip diperiksa agar direktori dependency dan file environment rahasia tidak ikut terpaket.
 
-- `tests/test_kprs_workflow.py::test_kprs_revalidates_reserves_capacity_and_releases_cancelled_seats`
-- Pengajuan KPRS pertama diharapkan sukses (`201`), tetapi API menolak dengan `422`: `Mata kuliah wajib harus tetap ada di KRS: <kode mata kuliah>`.
-- Validator KRS memang mengharuskan seluruh mata kuliah yang ditandai wajib dalam rekomendasi tetap dipilih. Pesan kegagalan menunjukkan course awal dalam fixture tes dianggap wajib, sedangkan alur tes mencoba menggantinya.
-- Ini merupakan konflik antara fixture/ekspektasi tes dengan aturan wajib yang aktif; hasil ini belum cukup untuk menyimpulkan apakah aturan produk atau ekspektasi tes yang perlu diubah. Perlu diputuskan apakah KPRS boleh menghapus mata kuliah wajib.
+Pengujian backend dan migrasi dalam CI memakai environment pengujian terisolasi; hasil ini **tidak membuktikan koneksi atau migrasi PostgreSQL production**. Tidak ada perubahan database production atau deployment pada pekerjaan ini.
 
-Tes migrasi yang tersedia memeriksa migrasi fresh yang dapat diulang, pelestarian histori legacy, constraint, dan diagnostik orphan pada SQLite. Tes KHS, dokumen KRS, KRS resmi, RBAC, dan sebagian alur dosen/admin juga ada. Namun, karena satu tes workflow gagal dan database PostgreSQL tidak tersedia, alur lengkap setelah migrasi pada PostgreSQL nyata **belum dapat dinyatakan lulus**.
-
-Referensi: [test_kprs_workflow.py](../backend/tests/test_kprs_workflow.py), [academic.py](../backend/app/services/academic.py), [test_migrations.py](../backend/tests/test_migrations.py), [test_khs_workflow.py](../backend/tests/test_khs_workflow.py), [test_api_rbac.py](../backend/tests/test_api_rbac.py).
+Referensi:
+- [test_kprs_workflow.py](../backend/tests/test_kprs_workflow.py)
+- [academic.py](../backend/app/services/academic.py)
+- [test_migrations.py](../backend/tests/test_migrations.py)
+- [test_khs_workflow.py](../backend/tests/test_khs_workflow.py)
+- [test_api_rbac.py](../backend/tests/test_api_rbac.py)
+- [PR #40](https://github.com/munggar/CourseRecom/pull/40)
+- [GitHub Actions run #199](https://github.com/munggar/CourseRecom/actions/runs/46600201264)
 
 ## Tindak lanjut yang disarankan
 
-1. Putuskan aturan KPRS untuk penggantian mata kuliah wajib; selaraskan aturan atau fixture dan tambahkan tes regresi.
+1. **Selesai pada branch kerja:** tegaskan mata kuliah wajib harus dipertahankan dalam KRS/KPRS; selaraskan fixture, UI KPRS, dan regression test.
 2. Jalankan migrasi dan smoke test dengan PostgreSQL sungguhan sebelum deployment.
 3. Uji jalur OCR end-to-end pada image backend Docker dengan PDF scan dan gambar, termasuk bahasa `ind+eng`.
 4. Pertimbangkan readiness endpoint database dan pastikan backup/retensi database mencakup dokumen.
+5. Tambahkan browser E2E khusus alur rekomendasi, penguncian mata kuliah wajib, pengajuan KRS, review dosen, dan KPRS; smoke test saat ini belum mencakup alur itu.
+6. Lanjutkan pengujian responsive pada viewport desktop, tablet, dan mobile.
