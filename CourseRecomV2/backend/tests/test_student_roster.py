@@ -336,7 +336,7 @@ def test_admin_password_reset_rotates_only_verified_roster_account():
         # Isolate the limiter assertion from the login/recovery steps above.
         reset_login_rate_limit_state()
         # Repeated sensitive resets share the configured IP cooldown with login throttling.
-        for _ in range(settings.login_rate_limit_attempts - 1):
+        for _ in range(settings.login_rate_limit_attempts):
             repeated = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
             assert repeated.status_code == 200, repeated.text
         blocked = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
