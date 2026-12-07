@@ -139,6 +139,9 @@ html, body, #root {
 .btn:disabled { cursor: not-allowed; opacity: .58; }
 .muted { color: var(--muted); }
 .login-box { max-width: 440px; margin: 48px auto; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 28px; box-shadow: 0 10px 28px rgb(23 43 58 / 10%); }
+.password-input-wrap { display: flex; align-items: center; position: relative; }
+.password-input-wrap input { width: 100%; padding-right: 44px; }
+.password-toggle { position: absolute; right: 8px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--muted); padding: 8px; cursor: pointer; }
 .login-demo { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; padding: 12px; border: 1px solid #bbd6e5; border-radius: 10px; color: #164766; background: #f2f9fd; font-size: .92rem; }
 .login-demo svg { flex: 0 0 auto; margin-top: 2px; }
 .role-selector { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -253,7 +256,13 @@ input[type="checkbox"] { width: 18px; min-height: 18px; padding: 0; accent-color
 .reason-list { padding-left: 22px; color: #2d4656; }
 .rejected-card { display: grid; gap: 5px; background: var(--danger-soft); border-color: #e6b9b5; }
 .rejected-card span { color: #7b2828; }
-.draft-summary { margin-top: 18px; padding: 12px; background: var(--teal-soft); border-radius: 9px; }
+.draft-summary { margin-top: 18px; padding: 14px; background: var(--teal-soft); border-radius: 12px; display: grid; gap: 9px; }
+.draft-save-status { font-size: .9rem; color: var(--text-muted, #52616b); }
+.draft-save-status-saving { color: #176c82; }
+.draft-save-status-saved { color: #23744a; }
+.draft-save-status-error { color: #a43b36; }
+.draft-quota-meter { height: 8px; overflow: hidden; border-radius: 999px; background: rgba(40, 70, 75, .14); }
+.draft-quota-meter span { display: block; height: 100%; border-radius: inherit; background: var(--teal, #168f91); transition: width .2s ease; }
 .study-plan-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: #f8fbfc; }
 .study-plan-summary p { flex-basis: 100%; margin: 2px 0 0; }
 .draft-lock-status { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; color: #1d6030; font-weight: 700; }

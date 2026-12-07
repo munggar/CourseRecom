@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToastItem, AnimatedDonut, SemesterCourseChart, GuideStep } from './components/SharedDashboardComponents';
 import { GUIDE_SECTIONS } from './data/guideSections';
+import { formatWibDateTime } from './utils/formatDateTime';
 import {
   INTEREST_OPTIONS,
   PROGRAM_INTERESTS,
@@ -16,6 +17,8 @@ import {
   ChevronDown,
   Clock3,
   Download,
+  Eye,
+  EyeOff,
   FileClock,
   FileUp,
   HelpCircle,
@@ -197,23 +200,11 @@ function parallelScheduleConflict(courseEntries) {
 function App() {
   const [user, setUser] = useState(null);
   const [view, setView] = useState('dashboard');
-  const [authMode, setAuthMode] = useState('login');
-  const [selectedRole, setSelectedRole] = useState('mahasiswa');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
-  const [registrationForm, setRegistrationForm] = useState({
-    nim: '',
-    username: '',
-    full_name: '',
-    program_study: 'Sistem dan Teknologi Informasi',
-    interests: 'Manajemen Teknologi Informasi',
-    angkatan: '',
-    password: '',
-    passwordConfirmation: '',
-  });
-  const [academicYear, setAcademicYear] = useState({
-    academic_year: DEFAULT_ACADEMIC_YEAR,
-    max_angkatan: INITIAL_YEAR,
-  });
+  const [authMode, setAuthMode] = useState('login');
+  const [registrationDraft, setRegistrationDraft] = useState({ nim: '', full_name: '', program_study: 'Sistem dan Teknologi Informasi', interests: 'Kecerdasan Bisnis', angkatan: '', password: '' });
+  const [studentRosterMode, setStudentRosterMode] = useState('admin_created');
   const [profile, setProfile] = useState(null);
   const [programInterestCatalog, setProgramInterestCatalog] = useState(PROGRAM_INTERESTS);
   const [recommendationResult, setRecommendationResult] = useState(EMPTY_RECOMMENDATIONS);
@@ -256,6 +247,8 @@ function App() {
   const [lecturerEditDraft, setLecturerEditDraft] = useState({});
   const [advisorDraft, setAdvisorDraft] = useState({});
   const [advisorBusyNim, setAdvisorBusyNim] = useState('');
+  const [resetBusyNim, setResetBusyNim] = useState('');
+  const [studentResetCredential, setStudentResetCredential] = useState(null);
   const [, setAdminSettings] = useState([]);
   const [adminAuditLogs, setAdminAuditLogs] = useState([]);
   const [advisorHistory, setAdvisorHistory] = useState([]);
@@ -271,6 +264,9 @@ function App() {
     kprs_period_start: '',
     kprs_period_end: '',
     max_sks_by_ips: '{"3.35":24,"3.00":22,"default":20}',
+    program_interest_options: JSON.stringify(Object.fromEntries(
+      Object.entries(PROGRAM_INTERESTS).map(([program, item]) => [program, item.options]),
+    ), null, 2),
   });
   const [accountBusyNim, setAccountBusyNim] = useState('');
   const [studyPlans, setStudyPlans] = useState([]);
@@ -280,7 +276,9 @@ function App() {
   const [kprsDraft, setKprsDraft] = useState({ planId: '', courses: '', reason: '' });
   const hasPendingStudentPlan = studyPlans.some((plan) => plan.status === 'pending');
   const [studyPlanBusy, setStudyPlanBusy] = useState(false);
+  const [draftSaveStatus, setDraftSaveStatus] = useState('idle');
   const studyPlanSubmissionRef = useRef(false);
+  const draftSaveTimerRef = useRef(null);
   const [reviewNotes, setReviewNotes] = useState({});
   const [reviewRejectedCourses, setReviewRejectedCourses] = useState({});
   const [courseList, setCourseList] = useState([]);
@@ -438,16 +436,6 @@ function App() {
       .then((catalog) => {
         if (!active || !catalog || typeof catalog !== 'object') return;
         setProgramInterestCatalog(catalog);
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    apiRequest('/auth/academic-year', { suppressLoader: true })
-      .then((result) => {
-        if (active && result && typeof result === 'object') setAcademicYear(result);
       })
       .catch(() => {});
     return () => { active = false; };
@@ -817,7 +805,6 @@ function App() {
         body: JSON.stringify({
           username: form.username,
           password: form.password,
-          role: selectedRole,
         }),
       });
 
@@ -839,47 +826,18 @@ function App() {
     }
   };
 
-  const registerStudent = async (event) => {
+  const registerEligibleStudent = async (event) => {
     event.preventDefault();
     setLoading(true);
     setLoginError('');
-
-    if (registrationForm.password !== registrationForm.passwordConfirmation) {
-      setLoginError('Konfirmasi password tidak sama.');
-      setLoading(false);
-      return;
-    }
-
     try {
-      await apiRequest('/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          nim: registrationForm.nim.trim(),
-          username: registrationForm.username.trim() || registrationForm.nim.trim(),
-          full_name: registrationForm.full_name.trim(),
-          program_study: registrationForm.program_study,
-          interests: registrationForm.interests,
-          angkatan: registrationForm.angkatan,
-          password: registrationForm.password,
-        }),
-      });
-
-      setForm({ username: registrationForm.username.trim() || registrationForm.nim.trim(), password: '' });
-      setSelectedRole('mahasiswa');
-      setRegistrationForm({
-        nim: '',
-        username: '',
-        full_name: '',
-        program_study: 'Sistem dan Teknologi Informasi',
-        interests: 'Manajemen Teknologi Informasi',
-        angkatan: '',
-        password: '',
-        passwordConfirmation: '',
-      });
+      await apiRequest('/auth/register', { method: 'POST', body: JSON.stringify(registrationDraft) });
       setAuthMode('login');
-      pushToast('Pendaftaran berhasil. Silakan masuk menggunakan NIM/username dan password yang dibuat.', 'success');
+      setForm({ username: registrationDraft.nim, password: '' });
+      setLoginError('Pendaftaran terverifikasi. Silakan masuk dengan NIM dan password baru.');
+      setRegistrationDraft((value) => ({ ...value, password: '' }));
     } catch (error) {
-      setLoginError(error.message || 'Pendaftaran mahasiswa gagal.');
+      setLoginError(error.message || 'Pendaftaran gagal diverifikasi.');
     } finally {
       setLoading(false);
     }
@@ -994,14 +952,18 @@ function App() {
       return;
     }
     if (!window.confirm(
-      'Impor ini akan membuat akun untuk setiap mahasiswa baru. Password awal acak tersedia satu kali dalam file unduhan khusus admin. Pastikan file kredensial disimpan dan dibagikan secara pribadi.',
+      studentRosterMode === 'admin_created'
+        ? 'Impor ini membuat akun mahasiswa reguler. Password awal tersedia satu kali untuk Admin. Akun lama yang belum tertaut tidak akan diambil alih.'
+        : 'Impor ini hanya menambahkan kelayakan daftar mandiri mahasiswa lanjut studi; akun belum dibuat.',
     )) return;
 
     setStudentRosterBusy(true);
     setStudentCredentials([]);
+    setStudentResetCredential(null);
     try {
       const body = new FormData();
       body.append('file', studentRosterFile);
+      body.append('registration_mode', studentRosterMode);
       const result = await apiRequest('/admin/student-roster/import', {
         method: 'POST',
         body,
@@ -1013,7 +975,8 @@ function App() {
       setStudentCredentials(Array.isArray(result.credentials) ? result.credentials : []);
       pushToast(
         'Impor selesai: ' + result.imported + ' data, ' + (result.created_accounts || 0)
-          + ' akun baru dibuat, ' + (result.already_registered || 0)
+          + ' akun baru dibuat, ' + (result.self_registration_eligible || 0)
+          + ' kelayakan daftar mandiri, ' + (result.already_registered || 0)
           + ' akun sudah tersedia. ' + (result.waiting || 0) + ' belum memiliki akun.',
         'success',
       );
@@ -1058,6 +1021,7 @@ function App() {
     setKhsPreview(null);
     setView('dashboard');
     setStudentCredentials([]);
+    setStudentResetCredential(null);
   };
 
   const openInterests = () => {
@@ -1067,11 +1031,49 @@ function App() {
 
   useEffect(() => {
     if (!user?.nim || user.role !== 'mahasiswa') return;
-    localStorage.setItem(`courseRecomDraft:${user.nim}`, JSON.stringify({
-      semester: user.semester ?? null,
-      courses: draftCourses,
-    }));
+    if (draftCourses.length) {
+      localStorage.setItem(`courseRecomDraft:${user.nim}`, JSON.stringify({
+        semester: user.semester ?? null,
+        courses: draftCourses,
+      }));
+    } else {
+      localStorage.removeItem(`courseRecomDraft:${user.nim}`);
+    }
   }, [draftCourses, user]);
+
+  useEffect(() => {
+    if (
+      user?.role !== 'mahasiswa'
+      || recommendationResult.status !== 'ready'
+      || !recommendationResult.target_semester
+      || !draftCourses.length
+      || studyPlanBusy
+      || studyPlanSubmissionRef.current
+      || studyPlans.some((plan) => plan.semester === recommendationResult.target_semester && ['pending', 'approved'].includes(plan.status))
+    ) return undefined;
+    const existingDraft = studyPlans.find((plan) => plan.status === 'draft' && plan.semester === recommendationResult.target_semester);
+    const selectedCodes = draftCourses.map((course) => course.code).sort();
+    const savedCodes = (existingDraft?.courses || []).map((course) => course.code).sort();
+    const selectedClasses = Object.fromEntries(draftCourses.filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
+    const savedClasses = Object.fromEntries((existingDraft?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
+    if (existingDraft && JSON.stringify(selectedCodes) === JSON.stringify(savedCodes) && JSON.stringify(selectedClasses) === JSON.stringify(savedClasses)) return undefined;
+    window.clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = window.setTimeout(async () => {
+      setDraftSaveStatus('saving');
+      try {
+        const saved = await apiRequest('/mahasiswa/rencana-studi/draft', {
+          method: 'PUT',
+          body: JSON.stringify({ course_codes: draftCourses.map((course) => course.code), class_selections: selectedClasses }),
+        });
+        setStudyPlans((previous) => [saved, ...previous.filter((plan) => plan.id !== saved.id)]);
+        setDraftSaveStatus('saved');
+      } catch (error) {
+        console.error('Study plan draft save failed', error);
+        setDraftSaveStatus('error');
+      }
+    }, 700);
+    return () => window.clearTimeout(draftSaveTimerRef.current);
+  }, [draftCourses, recommendationResult.status, recommendationResult.target_semester, studyPlanBusy, studyPlans, user]);
 
   const saveProfile = async () => {
     if (user?.role !== 'mahasiswa') return;
@@ -1165,6 +1167,23 @@ function App() {
       setActionMessage(error.message || 'Penetapan Dosen PA gagal.');
     } finally {
       setAdvisorBusyNim('');
+    }
+  };
+
+  const resetStudentPassword = async (student) => {
+    if (user?.role !== 'admin' || !window.confirm(
+      `Pastikan identitas ${student.full_name} (${student.nim}) sudah diverifikasi langsung sebelum mereset password. Lanjutkan?`,
+    )) return;
+    setResetBusyNim(student.nim);
+    setStudentResetCredential(null);
+    try {
+      const credential = await apiRequest(`/admin/students/${encodeURIComponent(student.nim)}/reset-password`, { method: 'POST' });
+      setStudentResetCredential(credential);
+      pushToast(`Password sementara untuk ${student.nim} siap diberikan secara pribadi.`, 'success');
+    } catch (error) {
+      pushToast(error.message || 'Password tidak dapat direset.', 'error');
+    } finally {
+      setResetBusyNim('');
     }
   };
 
@@ -2021,7 +2040,7 @@ function App() {
       const precision = result.metrics.precision_at_5 === null ? 'belum cukup data' : `${(result.metrics.precision_at_5 * 100).toFixed(1)}%`;
       const recall = result.metrics.recall_at_5 === null ? 'belum cukup data' : `${(result.metrics.recall_at_5 * 100).toFixed(1)}%`;
       setModelStatus(
-        `Model ${result.version} (${new Date(result.trained_at).toLocaleString('id-ID')}) dibuat dari ${result.dataset_size} record. Precision@5: ${precision}; Recall@5: ${recall}.`,
+        `Model ${result.version} (${formatWibDateTime(result.trained_at)}) dibuat dari ${result.dataset_size} record. Precision@5: ${precision}; Recall@5: ${recall}.`,
       );
     } catch (error) {
       setModelStatus(error.message || 'Training model gagal.');
@@ -2168,13 +2187,18 @@ function App() {
         item.status === 'revision_requested'
         && item.semester === recommendationResult.target_semester
       ));
+      const savedDraft = studyPlans.find((item) => (
+        item.status === 'draft'
+        && item.semester === recommendationResult.target_semester
+      ));
       let plan;
-      if (revisionPlan) {
-        await apiRequest(`/mahasiswa/rencana-studi/${revisionPlan.id}`, {
+      if (revisionPlan || savedDraft) {
+        const existingPlan = revisionPlan || savedDraft;
+        await apiRequest(`/mahasiswa/rencana-studi/${existingPlan.id}`, {
           method: 'PATCH',
           body: JSON.stringify(planPayload),
         });
-        plan = await apiRequest(`/mahasiswa/rencana-studi/${revisionPlan.id}/submit`, { method: 'POST' });
+        plan = await apiRequest(`/mahasiswa/rencana-studi/${existingPlan.id}/submit`, { method: 'POST' });
         setStudyPlans((previousPlans) => [plan, ...previousPlans.filter((item) => item.id !== plan.id)]);
       } else {
         plan = await apiRequest('/mahasiswa/rencana-studi', {
@@ -2201,7 +2225,10 @@ function App() {
     ));
     if (revisionPlan?.courses?.length) {
       setDraftCourses(revisionPlan.courses);
+      return;
     }
+    const savedDraft = studyPlans.find((item) => item.status === 'draft' && item.semester === recommendationResult.target_semester);
+    if (savedDraft?.courses?.length) setDraftCourses(savedDraft.courses);
   }, [studyPlans, recommendationResult.target_semester, setDraftCourses]);
 
   const reviewStudyPlan = async (planId, status) => {
@@ -2510,10 +2537,11 @@ function App() {
           </section>
           <section style={{ marginTop: 26 }}>
             <h3>1. Impor Excel / CSV mahasiswa</h3>
-            <p className="muted">Kolom wajib: NIM, Nama Lengkap, Program Studi, dan Angkatan. Sistem memvalidasi NIM ganda, program studi, format angkatan, serta konflik dengan akun lama. Setiap NIM baru akan dibuatkan akun mahasiswa dengan username NIM dan password awal acak.</p>
+            <p className="muted">Kolom wajib: NIM, Nama Lengkap, Program Studi, dan Angkatan. Gunakan mode reguler untuk membuat akun Admin, atau mode lanjut studi untuk mengimpor kelayakan tanpa membuat akun.</p>
             <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
               <button className="btn outline" type="button" disabled={studentRosterBusy} onClick={downloadStudentRosterTemplate}>Unduh template Excel</button>
               <form className="form-grid" onSubmit={importStudentRoster} style={{ flex: '1 1 320px', minWidth: 260 }}>
+                <label><span className="muted">Jalur onboarding roster</span><select value={studentRosterMode} onChange={(event) => setStudentRosterMode(event.target.value)}><option value="admin_created">Mahasiswa reguler — Admin membuat akun</option><option value="self_registration">Lanjut studi — izinkan daftar mandiri</option></select></label>
                 <label>
                   <span className="muted">File roster (.xlsx atau .csv, maksimal 2 MB)</span>
                   <input
@@ -2525,7 +2553,7 @@ function App() {
                   />
                 </label>
                 <button className="btn primary" type="submit" disabled={studentRosterBusy || !studentRosterFile}>
-                  {studentRosterBusy ? 'Memproses...' : 'Validasi & buat akun mahasiswa'}
+                  {studentRosterBusy ? 'Memproses...' : studentRosterMode === 'admin_created' ? 'Validasi & buat akun' : 'Validasi & impor kelayakan'}
                 </button>
               </form>
             </div>
@@ -2533,7 +2561,7 @@ function App() {
           {studentCredentials.length > 0 && (
             <section className="notice" style={{ marginTop: 24 }}>
               <h3>2. Kredensial akun awal siap diunduh</h3>
-              <p>Berhasil dibuat {studentCredentials.length} akun baru. File ini berisi NIM, username, dan password awal acak. Password tidak disimpan sebagai teks biasa pada server dan tidak dapat ditampilkan kembali setelah halaman ini ditutup atau admin keluar.</p>
+              <p>{studentCredentials.length} password awal siap diunduh. File berisi NIM, username, dan password sementara acak. Password tidak disimpan sebagai teks biasa pada server dan tidak dapat ditampilkan kembali setelah halaman ini ditutup atau Admin keluar.</p>
               <button className="btn primary" type="button" onClick={downloadStudentCredentials}>
                 Unduh {studentCredentials.length} kredensial akun mahasiswa
               </button>
@@ -2580,6 +2608,15 @@ function App() {
             <span>Data diperbarui otomatis setiap 30 detik</span>
           </div>
           <SemesterCourseChart items={courseSemesterCounts} />
+          {studentResetCredential && (
+            <section className="notice" style={{ marginTop: 18 }} aria-live="polite">
+              <h3>Password sementara berhasil dibuat</h3>
+              <p>Berikan hanya kepada mahasiswa setelah verifikasi identitas secara langsung. Password ini hanya ditampilkan sekarang.</p>
+              <p><strong>NIM:</strong> {studentResetCredential.nim} · <strong>Username:</strong> {studentResetCredential.username}</p>
+              <p><strong>Password sementara:</strong> <code>{studentResetCredential.temporary_password}</code></p>
+              <button className="btn outline" type="button" onClick={() => setStudentResetCredential(null)}>Tutup dan hapus dari layar</button>
+            </section>
+          )}
           <section style={{ marginTop: 24 }}>
             <h3>Data Mahasiswa</h3>
             <div className="table-wrap">
@@ -2621,6 +2658,14 @@ function App() {
                         </button>
                       </td>
                       <td>
+                        <button
+                          className="btn outline"
+                          type="button"
+                          disabled={Boolean(resetBusyNim)}
+                          onClick={() => resetStudentPassword(student)}
+                        >
+                          {resetBusyNim === student.nim ? 'Mereset...' : 'Reset password'}
+                        </button>
                         <button
                           className="btn outline"
                           type="button"
@@ -2804,7 +2849,7 @@ function App() {
                 <div>
                   <h3>{plan.student_name} · {plan.student_nim}</h3>
                   <p className="muted">Semester {plan.semester} · IPK {plan.student_ipk ?? '—'} · Peminatan {canonicalizeInterests(plan.student_interests || '').replaceAll(',', ', ') || 'belum dipilih'}</p>
-                  <p className="muted">Diajukan {new Date(plan.created_at).toLocaleString('id-ID')} · diperbarui {new Date(plan.updated_at).toLocaleString('id-ID')}</p>
+                  <p className="muted">Diajukan {formatWibDateTime(plan.created_at)} · diperbarui {formatWibDateTime(plan.updated_at)}</p>
                 </div>
                 <span className={`status-pill ${plan.status === 'approved' ? 'status-disetujui' : plan.status === 'revision_requested' ? 'status-perhatian' : 'status-menunggu'}`}>
                   {plan.status === 'approved' ? 'Disetujui' : plan.status === 'revision_requested' ? 'Perlu revisi' : 'Menunggu review'}
@@ -3071,7 +3116,7 @@ function App() {
                     <span className="ml-engine-live"><i /> INFERENCE AKTIF</span>
                   </div>
                   <div className="ml-engine-mode">
-                    <strong>{recommendationResult.model.inference_mode_label || 'Hybrid recommender'}</strong>
+                    <strong>{recommendationResult.model.inference_mode_label || 'Rekomendasi CourseRecom'}</strong>
                     <span>
                       {recommendationResult.model.inference_mode === 'collaborative_plus_content'
                         ? 'Pola mahasiswa serupa tersedia dan digabungkan dengan analisis konten mata kuliah.'
@@ -3114,7 +3159,7 @@ function App() {
                   </div>
                   <p className="ml-engine-footnote">
                     {recommendationResult.model.trained_at
-                      ? 'Evaluasi terakhir: ' + new Date(recommendationResult.model.trained_at).toLocaleString('id-ID') + '. '
+                      ? 'Evaluasi terakhir: ' + formatWibDateTime(recommendationResult.model.trained_at) + '. '
                       : 'Belum ada catatan versi pelatihan/evaluasi yang tersimpan. '}
                     Mesin rekomendasi tetap menghitung kecocokan berdasarkan data yang tersedia. Precision@5 dan Recall@5 hanya ditampilkan jika hasil evaluasinya tersedia.
                   </p>
@@ -3135,7 +3180,7 @@ function App() {
                   </div>
                   <p className="ml-course-explanation">
                     <Sparkles size={17} aria-hidden="true" />
-                    <span><strong>Direkomendasikan oleh mesin rekomendasi hybrid CourseRecom.</strong> {item.recommendation_explanation || 'Skor menggabungkan riwayat akademik, kecocokan minat yang tersedia, prasyarat, dan kurikulum.'} Skor ini menunjukkan kecocokan rekomendasi, bukan probabilitas kelulusan.</span>
+                    <span><strong>Direkomendasikan oleh sistem CourseRecom.</strong> {item.recommendation_explanation || 'Skor menggabungkan riwayat akademik, kecocokan minat yang tersedia, prasyarat, dan kurikulum.'} Skor ini menunjukkan kecocokan rekomendasi, bukan probabilitas kelulusan.</span>
                   </p>
                   {item.description && <p>{item.description}</p>}
                   {item.prerequisite_text && (
@@ -3202,6 +3247,12 @@ function App() {
           )}
           <div className="draft-summary">
             <strong>Draft KRS:</strong> {draftCourses.length} mata kuliah · {totalDraftSks} / {kuotaSks} SKS
+            <span className={`draft-save-status draft-save-status-${draftSaveStatus}`} role="status" aria-live="polite">
+              {draftSaveStatus === 'saving' ? 'Menyimpan draft…' : draftSaveStatus === 'saved' ? 'Draft tersimpan' : draftSaveStatus === 'error' ? 'Draft belum tersimpan ke server. Periksa koneksi lalu ubah draft untuk mencoba lagi.' : 'Perubahan draft tersimpan otomatis.'}
+            </span>
+            <div className="draft-quota-meter" role="progressbar" aria-label="Pemakaian batas SKS" aria-valuemin={0} aria-valuemax={kuotaSks} aria-valuenow={Math.min(totalDraftSks, kuotaSks)}>
+              <span style={{ width: `${kuotaSks > 0 ? Math.min(100, (totalDraftSks / kuotaSks) * 100) : 0}%` }} />
+            </div>
             {approvedStudyPlan && <span className="draft-lock-status"><CheckCircle2 size={16} /> KRS disetujui dan terkunci</span>}
           </div>
           <p className="muted">Batas SKS semester ini mengikuti IPK: 24 SKS untuk IPK ≥ 3,35; 22 SKS untuk IPK ≥ 3,00 dan &lt; 3,35; dan 20 SKS untuk IPK di bawah 3,00. Jika IPK belum tersedia, batasnya 20 SKS.</p>
@@ -3379,15 +3430,15 @@ function App() {
       return (
         <div className="card">
           <div className="ml-about-hero">
-            <span className="ml-brand-badge"><BrainCircuit size={16} /> HYBRID RECOMMENDATION ENGINE</span>
+            <span className="ml-brand-badge"><BrainCircuit size={16} /> REKOMENDASI AKADEMIK</span>
             <h2>CourseRecom — Rekomendasi Mata Kuliah Cerdas</h2>
-            <p>CourseRecom menggunakan pendekatan hybrid <strong>weighted nearest-neighbor collaborative filtering</strong> dan <strong>content-based recommendation</strong> untuk membantu mahasiswa menyusun pilihan studi berdasarkan data akademiknya.</p>
+            <p>CourseRecom memeringkat mata kuliah dengan aturan akademik dan data yang tersedia. Jika kelompok mahasiswa pembanding memadai, sinyal kemiripan digabungkan dengan analisis konten; jika belum, sistem memakai content-based fallback.</p>
           </div>
           <h3>Bagaimana model bekerja?</h3>
           <div className="ml-process-grid">
             <article><span>01</span><strong>Riwayat akademik</strong><p>KHS dikonversi menjadi histori mata kuliah dan nilai yang dapat dibandingkan.</p></article>
-            <article><span>02</span><strong>Mahasiswa serupa</strong><p>Sistem membandingkan mata kuliah dan nilai untuk menemukan histori mahasiswa yang paling mirip.</p></article>
-            <article><span>03</span><strong>Skor rekomendasi</strong><p>Sinyal collaborative filtering digabungkan dengan minat, nilai prasyarat/IPK, dan kesesuaian kurikulum.</p></article>
+            <article><span>02</span><strong>Data pembanding (jika tersedia)</strong><p>Sistem membandingkan riwayat mahasiswa serupa bila datanya memadai; jika tidak, sistem memakai data akademik dan katalog.</p></article>
+            <article><span>03</span><strong>Skor rekomendasi</strong><p>Skor memakai minat, nilai prasyarat/IPK, kesesuaian kurikulum, serta sinyal pembanding bila tersedia.</p></article>
             <article><span>04</span><strong>Validasi akademik</strong><p>Hasil diperiksa kembali terhadap prasyarat, mata kuliah yang sudah lulus, dan batas SKS sebelum ditampilkan.</p></article>
           </div>
           <p className="ml-method-note">Kemiripan collaborative memakai 0,8 × Jaccard histori mata kuliah + 0,2 × kesamaan nilai pada mata kuliah yang sama. Sistem memprioritaskan peer aktif dari program studi yang sama, lalu menggunakan hingga 20 peer dengan skor tertinggi.</p>
@@ -3630,7 +3681,7 @@ function App() {
                     <td>{item.previous_advisor_name ? `${item.previous_advisor_name}${item.previous_advisor_nim ? ` (${item.previous_advisor_nim})` : ''}` : 'Belum ditetapkan'}</td>
                     <td>{item.advisor_name ? `${item.advisor_name}${item.advisor_nim ? ` (${item.advisor_nim})` : ''}` : '—'}</td>
                     <td>{item.admin_name || 'Sistem'}</td>
-                    <td>{new Date(item.changed_at).toLocaleString('id-ID')}</td>
+                    <td>{formatWibDateTime(item.changed_at)}</td>
                     <td>{item.reason || '—'}</td>
                   </tr>
                 ))}
@@ -3932,6 +3983,19 @@ function App() {
             </div>
           </section>
           <section style={{ marginTop: 20 }}>
+            <h3>Pilihan Peminatan per Program Studi</h3>
+            <p className="muted">Ubah daftar label sebagai JSON. Label tersimpan menjadi pilihan valid untuk profil mahasiswa dan filter rekomendasi.</p>
+            <label className="course-edit-field">
+              <span className="muted">Daftar peminatan (JSON)</span>
+              <textarea
+                rows={12}
+                value={settingDraft.program_interest_options || ''}
+                onChange={(event) => setSettingDraft((previous) => ({ ...previous, program_interest_options: event.target.value }))}
+              />
+              <button className="btn outline" type="button" onClick={() => saveAdminSetting('program_interest_options')}>Simpan pilihan peminatan</button>
+            </label>
+          </section>
+          <section style={{ marginTop: 20 }}>
             <h3>Override dan Pembukaan Kunci KRS</h3>
             <div className="table-scroll">
               <table className="table">
@@ -4072,7 +4136,7 @@ function App() {
                 <tbody>
                   {adminAuditLogs.map((item) => (
                     <tr key={item.id}>
-                      <td>{new Date(item.created_at).toLocaleString('id-ID')}</td>
+                      <td>{formatWibDateTime(item.created_at)}</td>
                       <td>{item.actor_name || 'Sistem'}</td>
                       <td>{item.action}</td>
                       <td>{item.entity_type} #{item.entity_id}</td>
@@ -4095,6 +4159,9 @@ function App() {
     : user?.role === 'dosen' ? 'Dashboard Dosen PA' : 'Dashboard Admin Prodi';
 
   if (!user) {
+    const registrationPrograms = Object.keys(programInterestCatalog);
+    const selectedProgram = canonicalProgramName(registrationDraft.program_study);
+    const registrationInterests = programInterestCatalog[selectedProgram]?.options || [];
     return (
       <div className="app-shell" style={{ padding: '40px 24px' }}>
         <div className="toast-viewport" aria-live="polite">
@@ -4113,185 +4180,47 @@ function App() {
           <div className="login-brand-block">
             <img src="/logo.png" alt="CourseRecom logo" style={{ width: 88, height: 88 }} />
             <h2>CourseRecom</h2>
-            <span className="ml-brand-badge"><BrainCircuit size={16} /> HYBRID RECOMMENDATION ENGINE</span>
+            <span className="ml-brand-badge"><BrainCircuit size={16} /> REKOMENDASI AKADEMIK</span>
             <h3>Rencanakan Studi Lebih Cerdas</h3>
             <p>Analisis kemiripan riwayat akademik, minat, nilai prasyarat, dan kurikulum untuk membantu menemukan rekomendasi mata kuliah yang lebih relevan.</p>
-            <div className="login-ml-tags"><span>Academic History</span><span>Similar Students</span><span>Smart Recommendation</span></div>
+            <div className="login-ml-tags"><span>Riwayat akademik</span><span>Minat mahasiswa</span><span>Rekomendasi mata kuliah</span></div>
           </div>
-          {authMode === 'register' ? (
-            <>
-              <h3>Daftar akun mahasiswa</h3>
-              <form className="form-grid" onSubmit={registerStudent}>
-                <label>
-                  <span className="muted">NIM</span>
-                  <input
-                    required
-                    minLength="2"
-                    maxLength="20"
-                    autoComplete="username"
-                    value={registrationForm.nim}
-                    onChange={(event) => setRegistrationForm({ ...registrationForm, nim: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span className="muted">Nama lengkap</span>
-                  <input
-                    required
-                    minLength="2"
-                    maxLength="120"
-                    autoComplete="name"
-                    value={registrationForm.full_name}
-                    onChange={(event) => setRegistrationForm({ ...registrationForm, full_name: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span className="muted">Username (opsional)</span>
-                  <input
-                    minLength="2"
-                    maxLength="120"
-                    autoComplete="username"
-                    value={registrationForm.username}
-                    placeholder="Kosongkan untuk menggunakan NIM"
-                    onChange={(event) => setRegistrationForm({ ...registrationForm, username: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span className="muted">Program studi</span>
-                  <select
-                    required
-                    value={registrationForm.program_study}
-                    onChange={(event) => {
-                      const program_study = event.target.value;
-                      const options = programInterestCatalog[program_study]?.options || [];
-                      setRegistrationForm({
-                        ...registrationForm,
-                        program_study,
-                        interests: options[0] || '',
-                      });
-                    }}
-                  >
-                    <option value="">Pilih program studi</option>
-                    {Object.keys(programInterestCatalog).map((program) => (
-                      <option key={program} value={program}>{program}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="muted">{programInterestCatalog[registrationForm.program_study]?.kind || 'Bidang minat'}</span>
-                  <select
-                    required
-                    value={registrationForm.interests}
-                    onChange={(event) => setRegistrationForm({ ...registrationForm, interests: event.target.value })}
-                  >
-                    {(programInterestCatalog[registrationForm.program_study]?.options || []).map((interest) => (
-                      <option key={interest} value={interest}>{interest}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="muted">Angkatan</span>
-                  <input
-                    required
-                    type="number"
-                    min="1900"
-                    max={academicYear.max_angkatan}
-                    step="1"
-                    inputMode="numeric"
-                    value={registrationForm.angkatan}
-                    onChange={(event) => setRegistrationForm({
-                      ...registrationForm,
-                      angkatan: event.target.value.replace(/\D/g, '').slice(0, 4),
-                    })}
-                  />
-                  <small className="muted">
-                    Masukkan 4 digit angka, maksimal {academicYear.max_angkatan} sesuai tahun ajaran {academicYear.academic_year}.
-                  </small>
-                </label>
-                <label>
-                  <span className="muted">Password (minimal 8 karakter)</span>
-                  <input
-                    required
-                    type="password"
-                    minLength="8"
-                    maxLength="72"
-                    autoComplete="new-password"
-                    value={registrationForm.password}
-                    onChange={(event) => setRegistrationForm({ ...registrationForm, password: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span className="muted">Konfirmasi password</span>
-                  <input
-                    required
-                    type="password"
-                    minLength="8"
-                    maxLength="72"
-                    autoComplete="new-password"
-                    value={registrationForm.passwordConfirmation}
-                    onChange={(event) => setRegistrationForm({ ...registrationForm, passwordConfirmation: event.target.value })}
-                  />
-                </label>
-                <button className="btn primary" type="submit" disabled={loading}>
-                  {loading ? 'Memproses...' : 'Daftar sebagai mahasiswa'}
-                </button>
+            {authMode === 'register' ? (
+              <form className="form-grid" onSubmit={registerEligibleStudent}>
+                <p className="muted">Pendaftaran ini hanya untuk mahasiswa lanjut studi yang datanya telah diimpor dan diverifikasi Admin Prodi.</p>
+                <label><span className="muted">NIM resmi</span><input required value={registrationDraft.nim} onChange={(event) => setRegistrationDraft({ ...registrationDraft, nim: event.target.value })} /></label>
+                <label><span className="muted">Nama lengkap sesuai roster</span><input required value={registrationDraft.full_name} onChange={(event) => setRegistrationDraft({ ...registrationDraft, full_name: event.target.value })} /></label>
+                <label><span className="muted">Program studi</span><select value={selectedProgram} onChange={(event) => setRegistrationDraft({ ...registrationDraft, program_study: event.target.value, interests: programInterestCatalog[event.target.value]?.options?.[0] || '' })}>{registrationPrograms.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
+                <label><span className="muted">Bidang minat</span><select value={registrationDraft.interests} onChange={(event) => setRegistrationDraft({ ...registrationDraft, interests: event.target.value })}>{registrationInterests.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                <label><span className="muted">Angkatan</span><input required inputMode="numeric" maxLength={4} value={registrationDraft.angkatan} onChange={(event) => setRegistrationDraft({ ...registrationDraft, angkatan: event.target.value })} /></label>
+                <label><span className="muted">Buat password (minimal 8 karakter)</span><input required type="password" autoComplete="new-password" minLength={8} value={registrationDraft.password} onChange={(event) => setRegistrationDraft({ ...registrationDraft, password: event.target.value })} /></label>
+                <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Memverifikasi...' : 'Verifikasi & daftar'}</button>
+                <button className="btn outline" type="button" onClick={() => { setAuthMode('login'); setLoginError(''); }}>Kembali ke login</button>
               </form>
-              <button
-                className="btn outline"
-                type="button"
-                style={{ marginTop: 12, width: '100%' }}
-                onClick={() => {
-                  setAuthMode('login');
-                  setLoginError('');
-                }}
-              >
-                Kembali ke masuk
-              </button>
-            </>
-          ) : (
-            <>
+            ) : (
+              <>
               <form className="form-grid" onSubmit={login}>
-                <div className="role-selector" role="radiogroup" aria-label="Pilih peran login">
-                  {[['mahasiswa', 'Mahasiswa'], ['dosen', 'Dosen PA'], ['admin', 'Admin Prodi']].map(([role, label]) => (
-                    <button
-                      key={role}
-                      type="button"
-                      role="radio"
-                      aria-checked={selectedRole === role}
-                      className={`role-option${selectedRole === role ? ' active' : ''}`}
-                      onClick={() => setSelectedRole(role)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <strong className="login-role">
-                  Masuk sebagai {selectedRole === 'mahasiswa' ? 'Mahasiswa' : selectedRole === 'dosen' ? 'Dosen PA' : 'Admin Prodi'}
-                </strong>
                 <label>
-                  <span className="muted">Username</span>
-                  <input value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
+                  <span className="muted">NIM atau Username</span>
+                  <input autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
                 </label>
                 <label>
                   <span className="muted">Password</span>
-                  <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                  <div className="password-input-wrap">
+                    <input aria-label="Password" type={showLoginPassword ? 'text' : 'password'} autoComplete="current-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                    <button className="password-toggle" type="button" aria-label={showLoginPassword ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShowLoginPassword((visible) => !visible)}>
+                      {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </label>
                 <button className="btn primary" type="submit" disabled={loading}>
                   {loading ? 'Memproses...' : 'Masuk'}
                 </button>
               </form>
-              <button
-                className="btn outline"
-                type="button"
-                style={{ marginTop: 12, width: '100%' }}
-                onClick={() => {
-                  setAuthMode('register');
-                  setLoginError('');
-                }}
-              >
-                Daftar akun mahasiswa
-              </button>
+              <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi. Lupa password? Hubungi Admin Prodi untuk verifikasi identitas dan reset password melalui panel Admin.</p>
+              <button className="btn outline" type="button" onClick={() => { setAuthMode('register'); setLoginError(''); }}>Daftar mahasiswa lanjut studi</button>
             </>
-          )}
+            )}
           {!IS_PRODUCTION_ENVIRONMENT && (
             <div className="login-demo">
               <Info size={18} aria-hidden="true" />
@@ -4336,7 +4265,7 @@ function App() {
         </aside>
         <main className="content">{pageContent}</main>
       </div>
-      <footer style={{ textAlign: 'center', padding: '18px 20px 30px', color: '#64748b' }}>CourseRecom | Kelompok 5</footer>
+      <footer style={{ textAlign: 'center', padding: '18px 20px 30px', color: '#64748b' }}>CourseRecom | Kelompok 2</footer>
       {mobileMenuOpen && (
         <div className="mobile-menu-backdrop" onClick={() => setMobileMenuOpen(false)}>
           <nav

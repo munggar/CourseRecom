@@ -29,6 +29,7 @@ def validate_course_selection(
     course_codes: Sequence[str],
     semester: int,
     class_selections: Mapping[str, int] | None = None,
+    allow_missing_classes: bool = False,
 ) -> list[dict]:
     codes = [code.strip().upper() for code in course_codes]
     if not codes:
@@ -114,7 +115,10 @@ def validate_course_selection(
         if sections:
             class_id = selections.get(code)
             if class_id is None:
-                raise ValueError(f'Pilih kelas paralel untuk mata kuliah {code}.')
+                if not allow_missing_classes:
+                    raise ValueError(f'Pilih kelas paralel untuk mata kuliah {code}.')
+                item.update({'class_id': None, 'class_name': None, 'lecturer_id': None, 'lecturer_name': '', 'room': '', 'campus': '', 'schedule': ''})
+                continue
             section = next((candidate for candidate in sections if candidate.id == class_id), None)
             if section is None or not section.is_open:
                 raise ValueError(f'Kelas paralel yang dipilih untuk {code} tidak tersedia atau sudah ditutup.')

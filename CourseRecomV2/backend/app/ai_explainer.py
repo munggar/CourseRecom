@@ -1,5 +1,3 @@
-import os
-
 import httpx
 
 from app.config import settings
@@ -17,11 +15,13 @@ def fallback_explanation(course_name: str, grade: str, interests: str, prereq_ok
 
 
 async def generate_explanation(course_name: str, interests: str, related_grade: str, prereq_ok: bool = True) -> str:
-    key = settings.gemini_api_key or os.getenv('GEMINI_API_KEY', '')
+    key = settings.gemini_api_key
     if not key:
         return fallback_explanation(course_name, related_grade, interests, prereq_ok)
-    model = settings.gemini_model or os.getenv('GEMINI_MODEL', 'gemini-2.0-flash-lite')
-    url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}'
+    model = settings.gemini_model.strip()
+    if not model or any(character not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._' for character in model):
+        return fallback_explanation(course_name, related_grade, interests, prereq_ok)
+    url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
     prompt = (
         'Buat penjelasan singkat dalam bahasa Indonesia untuk rekomendasi mata kuliah. '
         'Gunakan fakta teknis anonim: nama mata kuliah, minat mahasiswa, nilai terkait, status prasyarat. '
@@ -31,10 +31,10 @@ async def generate_explanation(course_name: str, interests: str, related_grade: 
     )
     payload = {'contents': [{'parts': [{'text': prompt}]}]}
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post(url, json=payload)
-            if response.status_code in (429, 500):
-                return fallback_explanation(course_name, related_grade, interests, prereq_ok)
+        timeout = httpx.Timeout(connect=5, read=15, write=5, pool=5)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(url, headers={'x-goog-api-key': key}, json=payload)
+            response.raise_for_status()
             data = response.json()
             return data['candidates'][0]['content']['parts'][0]['text'].strip()
     except Exception:

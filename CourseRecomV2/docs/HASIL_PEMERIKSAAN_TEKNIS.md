@@ -75,7 +75,7 @@ Referensi: [backend Dockerfile](../backend/Dockerfile), [root Dockerfile](../../
 
 ### 5. Kebutuhan API Gemini
 
-`GEMINI_API_KEY` tidak wajib untuk menjalankan backend. Jika tidak diisi, aplikasi menghasilkan penjelasan fallback lokal; jika tersedia, backend memanggil Gemini menggunakan model dari `GEMINI_MODEL` (default `gemini-2.0-flash-lite`).
+`GEMINI_API_KEY` tidak wajib untuk menjalankan backend. Jika tidak diisi, aplikasi menghasilkan penjelasan fallback lokal; jika tersedia, helper Gemini menggunakan model dari `GEMINI_MODEL` (default `gemini-3.8-flash`). Helper ini belum dipanggil oleh rute rekomendasi; penjelasan yang terlihat mahasiswa saat ini dihasilkan oleh mesin rekomendasi lokal. Tidak ada data KHS yang dikirim ke Gemini dalam alur aplikasi saat ini.
 
 Dengan demikian, Gemini hanya diperlukan untuk penjelasan rekomendasi berbasis layanan eksternal. Tanpa key atau ketika layanan tidak tersedia, fitur penjelasan tetap memberi fallback, tetapi hasilnya bukan keluaran Gemini. Ketersediaan jaringan, kuota, dan validitas key tidak diuji dalam pemeriksaan ini.
 

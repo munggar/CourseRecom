@@ -6,11 +6,12 @@ from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import User
+from app.models import StudentRosterEntry, User
 from app.seed import DEMO_PASSWORD, DEMO_USER_NIMS
 from app.services.time_utils import utc_now
 
@@ -50,16 +51,32 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
+def _has_official_student_roster(db: Session, user: User) -> bool:
+    if user.role != 'mahasiswa' or settings.environment.casefold() not in {'prod', 'production'}:
+        return True
+    return db.query(StudentRosterEntry.id).filter(
+        StudentRosterEntry.nim == user.nim,
+        StudentRosterEntry.is_active.is_(True),
+        StudentRosterEntry.registered_user_id == user.id,
+    ).first() is not None
+
+
 def authenticate_user(db: Session, username: str, password: str):
-    normalized_username = username.strip().casefold()
-    user = db.query(User).filter(
-        (User.nim == username)
-        | (User.username == username)
-        | (User.email == username)
-        | (User.username.ilike(normalized_username))
-        | (User.email.ilike(normalized_username))
-    ).first()
-    if not user or not user.is_active:
+    identity = username.strip()
+    if not identity:
+        return None
+    normalized = identity.casefold()
+    matches = db.query(User).filter(
+        (User.nim == identity)
+        | (func.lower(User.username) == normalized)
+        | (func.lower(User.email) == normalized)
+    ).limit(2).all()
+    if len(matches) != 1:
+        return None
+    user = matches[0]
+    if not user.is_active:
+        return None
+    if not _has_official_student_roster(db, user):
         return None
     if (
         settings.environment.casefold() in {'prod', 'production'}
@@ -132,6 +149,8 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='User account is inactive')
+    if not _has_official_student_roster(db, user):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Student account is not linked to an active official roster')
     if token_role != user.role:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Token role is no longer valid')
     if token_version != user.token_version:

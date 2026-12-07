@@ -3,10 +3,10 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from io import BytesIO, StringIO
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from openpyxl import Workbook as ExcelWorkbook, load_workbook
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -48,8 +48,9 @@ from app.services.capacity import (
 )
 from app.services.recommendation import train_similarity_model
 from app.services.audit import write_audit
+from app.services.login_rate_limit import check_login_attempt, record_login_failure, record_sensitive_operation
 from app.services.scheduling import ALLOWED_DAYS, build_available_start_times, validate_class_schedule, validate_room_code
-from app.services.time_utils import utc_now_naive
+from app.services.time_utils import utc_now_naive, utc_isoformat
 from app.services.validation import assert_krs_period_open, get_sks_quota
 from app.services.program_interests import PROGRAM_INTERESTS, normalize_program_name
 from app.deps import get_password_hash
@@ -149,9 +150,12 @@ def _roster_cell_text(value: object) -> str:
 @router.post('/admin/student-roster/import')
 async def import_student_roster(
     file: UploadFile = File(...),
+    registration_mode: str = Form('admin_created'),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles('admin')),
 ):
+    if registration_mode not in {'admin_created', 'self_registration'}:
+        raise HTTPException(status_code=422, detail='Mode impor tidak valid.')
     filename = (file.filename or '').casefold()
     is_xlsx = filename.endswith('.xlsx')
     if not (is_xlsx or filename.endswith('.csv')):
@@ -247,7 +251,7 @@ async def import_student_roster(
         raise HTTPException(status_code=422, detail='Tidak ada baris data mahasiswa pada file roster.')
 
     now = utc_now_naive()
-    created_roster = updated_roster = already_registered = created_accounts = 0
+    created_roster = updated_roster = already_registered = created_accounts = eligible_count = 0
     credentials = []
     try:
         for item in rows:
@@ -269,6 +273,40 @@ async def import_student_roster(
             if existing and existing.registered_user_id is not None and user and existing.registered_user_id != user.id:
                 raise HTTPException(status_code=409, detail=f'Roster NIM {item["nim"]} sudah terkait dengan akun lain.')
 
+            if registration_mode == 'self_registration':
+                if user or (existing and existing.registered_user_id is not None):
+                    raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah terhubung dengan akun; data kelayakan tidak dapat mengambil alih akun.')
+                if existing and existing.registration_mode == 'admin_created':
+                    raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah tercatat sebagai mahasiswa reguler.')
+                if existing:
+                    if (_roster_name(existing.full_name) != _roster_name(item['full_name'])
+                            or normalize_program_name(existing.program_study) != item['program_study']
+                            or existing.angkatan != item['angkatan']):
+                        raise HTTPException(status_code=409, detail=f'Data roster NIM {item["nim"]} berbeda; periksa identitas melalui Admin.')
+                else:
+                    existing = StudentRosterEntry(
+                        nim=item['nim'], full_name=item['full_name'], program_study=item['program_study'],
+                        angkatan=item['angkatan'], is_active=True, imported_by=current_user.id,
+                        imported_at=now,
+                    )
+                    db.add(existing)
+                    created_roster += 1
+                existing.registration_mode = 'self_registration'
+                existing.student_type = 'continuing_study'
+                existing.self_registration_eligible = True
+                existing.academic_status = 'eligible'
+                existing.registration_source = 'admin_import'
+                existing.verified_at = now
+                existing.is_active = True
+                existing.imported_by = current_user.id
+                existing.imported_at = now
+                existing.registration_code_hash = None
+                existing.registration_code_expires_at = None
+                eligible_count += 1
+                continue
+
+            if existing and existing.registration_mode == 'self_registration' and existing.registered_user_id is None:
+                raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah masuk roster kelayakan lanjut studi.')
             if not user:
                 username = item['nim']
                 username_conflict = db.query(User).filter(
@@ -346,12 +384,18 @@ async def import_student_roster(
             existing.registration_code_expires_at = None
             existing.registered_user_id = user.id
             existing.registered_at = existing.registered_at or now
+            existing.registration_mode = 'admin_created'
+            existing.student_type = 'regular'
+            existing.self_registration_eligible = False
+            existing.academic_status = 'enrolled'
+            existing.verified_at = existing.verified_at or now
+            existing.registration_source = 'admin_import'
 
         db.flush()
         write_audit(
             db,
             current_user,
-            'student_roster_imported_accounts_created',
+            'student_roster_imported',
             'student_roster',
             'batch',
             None,
@@ -360,6 +404,7 @@ async def import_student_roster(
                 'created_roster': created_roster,
                 'updated_roster': updated_roster,
                 'created_accounts': created_accounts,
+                'self_registration_eligible': eligible_count,
                 'already_registered': already_registered,
             },
         )
@@ -385,6 +430,7 @@ async def import_student_roster(
             'created': created_roster,
             'updated': updated_roster,
             'created_accounts': created_accounts,
+            'self_registration_eligible': eligible_count,
             'already_registered': already_registered,
             'total_active': active_count,
             'registered': registered_count,
@@ -400,6 +446,48 @@ def generate_student_roster_invitations():
     raise HTTPException(
         status_code=410,
         detail='Kode pendaftaran sudah tidak digunakan. Impor roster Excel/CSV akan membuat akun mahasiswa secara langsung.',
+    )
+
+
+@router.post('/admin/students/{nim}/reset-password')
+def reset_student_password(
+    nim: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles('admin')),
+):
+    identity = f'password-reset:{nim.strip()}'
+    check_login_attempt(request, identity)
+    roster = db.query(StudentRosterEntry).filter(
+        StudentRosterEntry.nim == nim.strip(),
+        StudentRosterEntry.is_active.is_(True),
+    ).with_for_update().first()
+    student = db.query(User).filter(User.nim == nim.strip(), User.role == 'mahasiswa').with_for_update().first()
+    if not roster or not student or roster.registered_user_id != student.id:
+        record_login_failure(request, identity)
+        raise HTTPException(status_code=404, detail='Akun mahasiswa tidak ditemukan pada roster aktif.')
+
+    temporary_password = secrets.token_urlsafe(18)
+    student.password_hash = get_password_hash(temporary_password)
+    student.token_version += 1
+    write_audit(
+        db,
+        current_user,
+        'student_password_reset_by_admin',
+        'user',
+        student.id,
+        {'token_version': student.token_version - 1},
+        {'token_version': student.token_version},
+    )
+    db.commit()
+    record_sensitive_operation(request, identity)
+    return JSONResponse(
+        content={
+            'nim': student.nim,
+            'username': student.username or student.nim,
+            'temporary_password': temporary_password,
+        },
+        headers={'Cache-Control': 'no-store, private', 'Pragma': 'no-cache'},
     )
 
 
@@ -721,7 +809,7 @@ def advisor_history(
             'advisor_name': current_advisor.full_name if current_advisor else None,
             'advisor_nim': current_advisor.nim if current_advisor else None,
             'admin_name': entry.actor_name,
-            'changed_at': entry.created_at.isoformat(),
+            'changed_at': utc_isoformat(entry.created_at),
             'reason': new_value.get('reason') or None,
         })
     return history
@@ -837,7 +925,7 @@ def admin_dashboard(
                 {'semester': semester, 'count': semester_course_counts[semester]}
                 for semester in range(1, 9)
             ],
-            'updated_at': utc_now_naive().isoformat(),
+            'updated_at': utc_isoformat(utc_now_naive()),
         },
     }
 
@@ -1076,7 +1164,7 @@ def evaluation(
     return {
         'version': model.version,
         'method': model.method,
-        'trained_at': model.trained_at.replace(tzinfo=timezone.utc).isoformat(),
+        'trained_at': utc_isoformat(model.trained_at),
         'dataset_size': model.dataset_size,
         'metrics': json.loads(model.metrics),
         'status': 'ready',
@@ -1094,7 +1182,7 @@ def model_versions(
             'method': item.method,
             'dataset_size': item.dataset_size,
             'metrics': json.loads(item.metrics),
-            'trained_at': item.trained_at.replace(tzinfo=timezone.utc).isoformat(),
+            'trained_at': utc_isoformat(item.trained_at),
         }
         for item in db.query(RecommendationModelVersion)
         .order_by(RecommendationModelVersion.trained_at.desc())
@@ -1113,7 +1201,7 @@ def train_model(
         'method': model.method,
         'dataset_size': model.dataset_size,
         'metrics': json.loads(model.metrics),
-        'trained_at': model.trained_at.replace(tzinfo=timezone.utc).isoformat(),
+        'trained_at': utc_isoformat(model.trained_at),
     }
 
 
@@ -1190,7 +1278,7 @@ def list_settings(
     current_user: User = Depends(require_roles('admin')),
 ):
     return [
-        {'key': item.key, 'value': item.value, 'updated_at': item.updated_at.isoformat()}
+        {'key': item.key, 'value': item.value, 'updated_at': utc_isoformat(item.updated_at)}
         for item in db.query(SystemSetting).order_by(SystemSetting.key).all()
     ]
 
@@ -1206,6 +1294,20 @@ def update_setting(
             json.loads(payload.value)
         except json.JSONDecodeError as exc:
             raise HTTPException(status_code=422, detail='max_sks_by_ips harus berupa JSON yang valid.') from exc
+    if payload.key == 'program_interest_options':
+        try:
+            configured_options = json.loads(payload.value)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=422, detail='program_interest_options harus berupa JSON yang valid.') from exc
+        if not isinstance(configured_options, dict) or not configured_options:
+            raise HTTPException(status_code=422, detail='Atur pilihan peminatan dalam objek JSON per program studi.')
+        for program, options in configured_options.items():
+            if program not in PROGRAM_INTERESTS or not isinstance(options, list) or not 1 <= len(options) <= 20:
+                raise HTTPException(status_code=422, detail=f'Pilihan peminatan untuk {program} tidak valid.')
+            cleaned = [' '.join(str(option).strip().split()) for option in options]
+            if any(not option or len(option) > 100 for option in cleaned) or len({option.casefold() for option in cleaned}) != len(cleaned):
+                raise HTTPException(status_code=422, detail=f'Label peminatan untuk {program} harus unik, tidak kosong, dan maksimal 100 karakter.')
+        payload.value = json.dumps(configured_options, ensure_ascii=False)
     if payload.key == 'active_academic_year':
         match = re.fullmatch(r'(\d{4})/(\d{4})', payload.value.strip())
         if not match or int(match.group(2)) != int(match.group(1)) + 1:
@@ -1225,7 +1327,7 @@ def update_setting(
     write_audit(db, current_user, 'setting_update', 'system_setting', payload.key, old_value, payload.value)
     db.commit()
     db.refresh(setting)
-    return {'key': setting.key, 'value': setting.value, 'updated_at': setting.updated_at.isoformat()}
+    return {'key': setting.key, 'value': setting.value, 'updated_at': utc_isoformat(setting.updated_at)}
 
 
 @router.get('/admin/study-plans/approved')
@@ -1327,7 +1429,7 @@ def audit_logs(
             'entity_id': item.entity_id,
             'old_value': item.old_value,
             'new_value': item.new_value,
-            'created_at': item.created_at.isoformat(),
+            'created_at': utc_isoformat(item.created_at),
         }
         for item in db.query(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(500).all()
     ]
@@ -1386,7 +1488,7 @@ def list_rooms(
         'source_status': room.source_status,
         'source_url': room.source_url,
         'notes': room.notes,
-        'verified_at': room.verified_at.isoformat() if room.verified_at else None,
+        'verified_at': utc_isoformat(room.verified_at) if room.verified_at else None,
         'class_count': section_counts.get(room.code, 0),
     } for room in db.query(Room).order_by(Room.floor, Room.room_number).all()]
 

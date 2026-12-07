@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -40,10 +41,9 @@ def wait_for_url(url: str, process: subprocess.Popen, timeout_seconds: int, log_
     raise TimeoutError(f'Timed out waiting for {url}: {last_error}\n{log_tail}')
 
 
-def login(page, role_label: str, username: str, password: str = 'password123') -> None:
-    page.get_by_role('radio', name=role_label).click()
-    page.get_by_label('Username').fill(username)
-    page.get_by_label('Password').fill(password)
+def login(page, username: str, password: str = 'password123') -> None:
+    page.get_by_label('NIM atau Username').fill(username)
+    page.get_by_label('Password', exact=True).fill(password)
     page.get_by_role('button', name='Masuk', exact=True).click()
     try:
         page.locator('.topbar-label').wait_for(state='visible', timeout=20000)
@@ -89,13 +89,14 @@ def run_browser_smoke() -> None:
             frontend = None
             try:
                 wait_for_url(f'{BACKEND_URL}/api/health', backend, 90, backend_log)
+                npm_command = shutil.which('npm.cmd') or shutil.which('npm')
+                if not npm_command:
+                    raise RuntimeError('npm was not found on PATH.')
+                frontend_command = ['npm', 'run', 'dev', '--', '--host', '127.0.0.1', '--port', '5173', '--strictPort']
+                if os.name == 'nt':
+                    frontend_command = [os.environ.get('COMSPEC', 'cmd.exe'), '/c', npm_command, *frontend_command[1:]]
                 frontend = subprocess.Popen(
-                    [
-                        'npm', 'run', 'dev', '--',
-                        '--host', '127.0.0.1',
-                        '--port', '5173',
-                        '--strictPort',
-                    ],
+                    frontend_command,
                     cwd=FRONTEND_DIR,
                     env=environment,
                     stdout=frontend_output,
@@ -112,8 +113,9 @@ def run_browser_smoke() -> None:
 
                     # Admin journey: cookie login -> class schedule -> Excel import template.
                     page.goto(FRONTEND_URL, wait_until='domcontentloaded')
-                    login(page, 'Admin Prodi', 'admin')
+                    login(page, 'admin')
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Admin Prodi'
+                    assert page.locator('footer').inner_text().endswith('Kelompok 2')
 
                     session_cookie = next(
                         (cookie for cookie in context.cookies() if cookie['name'] == 'course_recom_session'),
@@ -137,7 +139,7 @@ def run_browser_smoke() -> None:
                     downloaded_path = Path(download.path())
                     assert downloaded_path.read_bytes()[:2] == b'PK', 'Excel template is not a valid XLSX ZIP package.'
 
-                    # Admin onboarding: import a roster row, create the account, and export its initial credentials.
+                    # Admin onboarding: regular import creates a student account and exports its initial credentials.
                     student_nim = 'E2E' + str(int(time.time()))[-10:]
                     student_name = 'Mahasiswa Browser Uji'
                     roster_file = temp_path / 'roster-e2e.xlsx'
@@ -153,7 +155,7 @@ def run_browser_smoke() -> None:
                     page.get_by_role('heading', name='Impor Data & Pembuatan Akun').wait_for(state='visible', timeout=15000)
                     page.locator('input[type="file"]').set_input_files(str(roster_file))
                     page.once('dialog', lambda dialog: dialog.accept())
-                    page.get_by_role('button', name='Validasi & buat akun mahasiswa').click()
+                    page.get_by_role('button', name='Validasi & buat akun', exact=True).click()
                     page.get_by_role('heading', name='Kredensial akun awal siap diunduh').wait_for(
                         state='visible',
                         timeout=20000,
@@ -168,14 +170,61 @@ def run_browser_smoke() -> None:
                     initial_password = credentials['Password Awal']
                     assert len(initial_password) >= 12
 
-                    # The public manual-signup link remains available.
+                    # Reimporting the same regular row must not create or rotate credentials.
+                    page.locator('input[type="file"]').set_input_files(str(roster_file))
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    page.get_by_role('button', name='Validasi & buat akun', exact=True).click()
+                    page.get_by_text('1 akun sudah tersedia', exact=False).wait_for(state='visible', timeout=15000)
+
+                    # Import a continuing-study eligibility row without creating an account.
+                    continuing_nim = 'CONT' + str(int(time.time()))[-10:]
+                    continuing_name = 'Mahasiswa Lanjut Studi Browser'
+                    eligibility_file = temp_path / 'eligibility-e2e.xlsx'
+                    eligibility_workbook = Workbook()
+                    eligibility_sheet = eligibility_workbook.active
+                    eligibility_sheet.append(['NIM', 'Nama Lengkap', 'Program Studi', 'Angkatan'])
+                    eligibility_sheet.append([continuing_nim, continuing_name, 'STI', '2022'])
+                    eligibility_workbook.save(eligibility_file)
+                    page.get_by_label('Jalur onboarding roster').select_option('self_registration')
+                    page.locator('input[type="file"]').set_input_files(str(eligibility_file))
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    page.get_by_role('button', name='Validasi & impor kelayakan').click()
+                    page.get_by_text('1 kelayakan daftar mandiri', exact=False).wait_for(state='visible', timeout=15000)
+                    assert page.get_by_role('heading', name='Kredensial akun awal siap diunduh').count() == 0
+
+                    page.reload(wait_until='domcontentloaded')
+                    page.locator('.topbar-label').wait_for(state='visible', timeout=20000)
+                    student_row = page.locator('tr').filter(has_text=student_nim)
+                    student_row.get_by_role('button', name='Reset password').wait_for(state='visible', timeout=15000)
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    student_row.get_by_role('button', name='Reset password').click()
+                    page.get_by_role('heading', name='Password sementara berhasil dibuat').wait_for(state='visible', timeout=15000)
+                    temporary_password = page.locator('.notice code').inner_text()
+                    assert temporary_password and temporary_password != initial_password
+
+                    # Only an imported eligible continuing-study record can self-register.
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
                     assert not any(cookie['name'] == 'course_recom_session' for cookie in context.cookies())
-                    assert page.get_by_role('button', name='Daftar akun mahasiswa').count() == 1
+                    page.get_by_role('button', name='Daftar mahasiswa lanjut studi').click()
+                    page.get_by_label('NIM resmi').fill(continuing_nim)
+                    page.get_by_label('Nama lengkap sesuai roster').fill(continuing_name)
+                    page.get_by_label('Program studi').select_option(label='Sistem dan Teknologi Informasi')
+                    page.get_by_label('Bidang minat').select_option(label='Kecerdasan Bisnis')
+                    page.get_by_label('Angkatan').fill('2022')
+                    continuing_password = 'continuing-browser-password'
+                    page.get_by_label('Buat password (minimal 8 karakter)').fill(continuing_password)
+                    page.get_by_role('button', name='Verifikasi & daftar').click()
+                    page.get_by_role('button', name='Masuk', exact=True).wait_for(state='visible', timeout=15000)
+                    page.get_by_label('NIM atau Username').fill(continuing_nim)
+                    page.get_by_label('Password', exact=True).fill(continuing_password)
+                    page.get_by_role('button', name='Masuk', exact=True).click()
+                    assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
+                    page.get_by_role('button', name='Keluar').click()
+                    page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
 
                     # An account created by Admin can sign in with its exported initial password.
-                    login(page, 'Mahasiswa', student_nim, initial_password)
+                    login(page, student_nim, temporary_password)
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
                     page.get_by_role('button', name='Upload KHS').click()
                     page.get_by_role('heading', name='Unggah KHS Lengkap').wait_for(
@@ -184,24 +233,10 @@ def run_browser_smoke() -> None:
                     )
                     assert page.locator('input[type="file"]').count() >= 1
 
-                    # A second student can still create an account manually without any registration code.
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
-                    page.get_by_role('button', name='Daftar akun mahasiswa').click()
-                    page.get_by_role('heading', name='Daftar akun mahasiswa').wait_for(state='visible', timeout=10000)
-                    manual_nim = 'MANUAL' + str(int(time.time()))[-8:]
-                    manual_password = 'secure-manual-password-123'
-                    registration_form = page.locator('.login-box form')
-                    registration_form.get_by_role('textbox', name='NIM', exact=True).fill(manual_nim)
-                    registration_form.get_by_role('textbox', name='Nama lengkap', exact=True).fill('Mahasiswa Daftar Manual E2E')
-                    registration_form.get_by_role('combobox', name='Program studi', exact=True).select_option(label='Sistem dan Teknologi Informasi')
-                    registration_form.locator('input[type="number"]').fill('2022')
-                    registration_form.get_by_role('textbox', name='Password (minimal 8 karakter)', exact=True).fill(manual_password)
-                    registration_form.get_by_role('textbox', name='Konfirmasi password', exact=True).fill(manual_password)
-                    registration_form.get_by_role('button', name='Daftar sebagai mahasiswa').click()
-                    page.get_by_text('Pendaftaran berhasil', exact=False).wait_for(state='visible', timeout=15000)
-                    login(page, 'Mahasiswa', manual_nim, manual_password)
-                    assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
+                    assert page.get_by_role('radio').count() == 0
+                    assert page.get_by_role('button', name='Tampilkan password').count() == 1
                     assert page.evaluate("localStorage.getItem('courseRecomToken')") is None
                     assert not page_errors, f'Browser JavaScript errors: {page_errors}'
 
@@ -209,7 +244,15 @@ def run_browser_smoke() -> None:
             finally:
                 for process in (frontend, backend):
                     if process is not None and process.poll() is None:
-                        process.terminate()
+                        if os.name == 'nt':
+                            subprocess.run(
+                                ['taskkill', '/F', '/T', '/PID', str(process.pid)],
+                                check=False,
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                            )
+                        else:
+                            process.terminate()
                         try:
                             process.wait(timeout=10)
                         except subprocess.TimeoutExpired:

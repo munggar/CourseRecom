@@ -14,6 +14,7 @@ DEFAULT_OUTPUT = REPO_ROOT.parent / "CourseRecom-submission.zip"
 
 EXCLUDED_DIRS = {
     ".git",
+    ".vscode",
     ".venv",
     "venv",
     "env",
@@ -32,7 +33,11 @@ EXCLUDED_DIRS = {
     ".playwright",
 }
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".sqlite", ".sqlite3", ".db", ".log", ".zip"}
-EXCLUDED_FILES = {".DS_Store", "Thumbs.db"}
+EXCLUDED_FILES = {
+    ".DS_Store",
+    "Thumbs.db",
+    "DATA MK UNTUK-ADMIN COURSE RECOM.xlsx",
+}
 EXCLUDED_ENV_NAMES = {".env", "env.cloud"}
 
 
@@ -40,9 +45,11 @@ def should_exclude(path: Path, relative: Path) -> bool:
     parts = set(relative.parts)
     if parts & EXCLUDED_DIRS:
         return True
+    if any(part.startswith(".pytest-temp") for part in relative.parts):
+        return True
 
     name = path.name
-    if name in EXCLUDED_FILES or name in EXCLUDED_ENV_NAMES:
+    if name.casefold() in {item.casefold() for item in EXCLUDED_FILES | EXCLUDED_ENV_NAMES}:
         return True
     if path.suffix.lower() in EXCLUDED_SUFFIXES:
         return True

@@ -1,5 +1,5 @@
 export const INTEREST_OPTIONS = [
-  'Manajemen Teknologi Informasi',
+  'Manajemen Sistem Informasi',
   'Kecerdasan Bisnis',
   'Software Engineer',
   'Manajer Proyek TI',
@@ -18,8 +18,8 @@ export const INTEREST_OPTIONS = [
 export const PROGRAM_INTERESTS = {
   'Sistem dan Teknologi Informasi': {
     kind: 'Peminatan resmi program studi',
-    options: ['Manajemen Teknologi Informasi', 'Kecerdasan Bisnis'],
-    note: 'Mengikuti peminatan pada laman resmi STI UHAMKA. Label Manajemen Sistem Informasi adalah data lama di CourseRecom.',
+    options: ['Manajemen Sistem Informasi', 'Kecerdasan Bisnis'],
+    note: 'Mengikuti dua peminatan STI yang digunakan dalam data akademik CourseRecom.',
   },
   'Teknik Informatika': {
     kind: 'Arah minat berdasarkan profil lulusan',
@@ -59,12 +59,12 @@ export const canonicalProgramName = (value) => {
 };
 
 const LEGACY_INTERESTS = {
-  'manajemen sistem informasi': 'Manajemen Teknologi Informasi',
-  'manajemen teknologi informasi': 'Manajemen Teknologi Informasi',
-  'mti': 'Manajemen Teknologi Informasi',
-  'manajemen & sistem informasi': 'Manajemen Teknologi Informasi',
-  'peminatan manajemen si': 'Manajemen Teknologi Informasi',
-  msi: 'Manajemen Teknologi Informasi',
+  'manajemen sistem informasi': 'Manajemen Sistem Informasi',
+  'manajemen teknologi informasi': 'Manajemen Sistem Informasi',
+  'mti': 'Manajemen Sistem Informasi',
+  'manajemen & sistem informasi': 'Manajemen Sistem Informasi',
+  'peminatan manajemen si': 'Manajemen Sistem Informasi',
+  msi: 'Manajemen Sistem Informasi',
   'kecerdasan bisnis': 'Kecerdasan Bisnis',
   'peminatan kecerdasan bisnis': 'Kecerdasan Bisnis',
   kb: 'Kecerdasan Bisnis',

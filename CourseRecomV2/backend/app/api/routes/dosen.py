@@ -14,7 +14,7 @@ from app.services.capacity import (
     begin_capacity_transaction,
     lock_capacity_courses,
 )
-from app.services.time_utils import utc_now_naive
+from app.services.time_utils import utc_now_naive, utc_isoformat
 from app.services.validation import assert_kprs_period_open, assert_krs_period_open
 
 router = APIRouter()
@@ -59,6 +59,7 @@ def list_study_plans(
         .join(User, StudyPlan.student_id == User.id)
         .filter(User.role == 'mahasiswa')
         .filter(User.advisor_id == current_user.id)
+        .filter(StudyPlan.status != 'draft')
     )
     plans = (
         plans_query
@@ -76,8 +77,8 @@ def list_study_plans(
             'courses': json.loads(plan.courses_json),
             'status': plan.status,
             'advisor_note': plan.advisor_note,
-            'created_at': plan.created_at.isoformat(),
-            'updated_at': plan.updated_at.isoformat(),
+            'created_at': utc_isoformat(plan.created_at),
+            'updated_at': utc_isoformat(plan.updated_at),
         }
         for plan, student in plans
     ]
@@ -179,7 +180,7 @@ def review_study_plan(
         'id': plan.id,
         'status': plan.status,
         'advisor_note': plan.advisor_note,
-        'updated_at': plan.updated_at.isoformat(),
+        'updated_at': utc_isoformat(plan.updated_at),
     }
 
 

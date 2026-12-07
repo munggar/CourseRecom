@@ -15,8 +15,12 @@ class Settings(BaseSettings):
     jwt_secret: str = 'course-recom-dev-secret-change-me'
     qr_verification_secret: str = 'course-recom-dev-qr-secret-change-me'
     gemini_api_key: str = ''
-    gemini_model: str = 'gemini-2.0-flash-lite'
+    gemini_model: str = 'gemini-3.8-flash'
     frontend_url: str = 'http://localhost:5173'
+    cors_allowed_origins: str = ''
+    login_rate_limit_attempts: int = 5
+    login_rate_limit_window_seconds: int = 900
+    login_rate_limit_cooldown_seconds: int = 900
     public_api_base_url: str | None = None
     seed_demo_users: bool | None = None
     bootstrap_admin_nim: str | None = None
@@ -72,6 +76,20 @@ class Settings(BaseSettings):
         ):
             self.database_url = 'sqlite:///./courserecom.db'
         production = self.environment.casefold() in {'prod', 'production'}
+        if self.login_rate_limit_attempts < 1 or self.login_rate_limit_window_seconds < 1 or self.login_rate_limit_cooldown_seconds < 1:
+            raise ValueError('Login rate-limit settings must be positive integers')
+        for origin in (item.strip() for item in self.cors_allowed_origins.split(',') if item.strip()):
+            parsed_origin = urlparse(origin)
+            if (
+                parsed_origin.scheme not in {'http', 'https'}
+                or not parsed_origin.hostname
+                or parsed_origin.username
+                or parsed_origin.password
+                or parsed_origin.path
+                or parsed_origin.query
+                or parsed_origin.fragment
+            ):
+                raise ValueError('CORS_ALLOWED_ORIGINS must contain comma-separated HTTP(S) origins only')
         if production and not self.database_url.startswith('postgresql+psycopg://'):
             raise ValueError(
                 'DATABASE_URL must use a persistent PostgreSQL database in production; '
