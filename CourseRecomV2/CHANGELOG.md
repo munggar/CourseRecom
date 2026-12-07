@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-07 — Admin-managed student accounts and password recovery
+
+- Disable public student self-registration; Admin roster import is the only student account creation path.
+- Set the initial password for all newly created student accounts to `uhamka123`.
+- Display a non-blocking first-login modal suggesting a personal password change; **Nanti** dismisses the modal without restricting access.
+- Add a Lupa Password flow accepting the current password or an Admin-issued temporary password, then save a new password and revoke existing sessions.
+- Keep legacy account roster backfill and preserve existing password hashes during migration.
+
 ## 2026-12-07 — Legacy student access continuity
 
 - Add migration `20261207_08` to backfill existing active mahasiswa accounts with complete identity data into the roster and link them to their existing account IDs.
