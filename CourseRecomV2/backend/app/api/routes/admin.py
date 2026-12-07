@@ -418,6 +418,43 @@ def generate_student_roster_invitations():
     )
 
 
+@router.post('/admin/students/{nim}/reset-password')
+def reset_student_password(
+    nim: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles('admin')),
+):
+    roster = db.query(StudentRosterEntry).filter(
+        StudentRosterEntry.nim == nim.strip(),
+        StudentRosterEntry.is_active.is_(True),
+    ).with_for_update().first()
+    student = db.query(User).filter(User.nim == nim.strip(), User.role == 'mahasiswa').with_for_update().first()
+    if not roster or not student or roster.registered_user_id != student.id:
+        raise HTTPException(status_code=404, detail='Akun mahasiswa tidak ditemukan pada roster aktif.')
+
+    temporary_password = secrets.token_urlsafe(18)
+    student.password_hash = get_password_hash(temporary_password)
+    student.token_version += 1
+    write_audit(
+        db,
+        current_user,
+        'student_password_reset_by_admin',
+        'user',
+        student.id,
+        {'token_version': student.token_version - 1},
+        {'token_version': student.token_version},
+    )
+    db.commit()
+    return JSONResponse(
+        content={
+            'nim': student.nim,
+            'username': student.username or student.nim,
+            'temporary_password': temporary_password,
+        },
+        headers={'Cache-Control': 'no-store, private', 'Pragma': 'no-cache'},
+    )
+
+
 @router.post('/admin/lecturers', status_code=201, response_model=None)
 def register_lecturer(
     payload: LecturerRegistration,

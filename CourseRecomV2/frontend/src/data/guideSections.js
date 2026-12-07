@@ -6,6 +6,7 @@ export const GUIDE_SECTIONS = [
     steps: [
       'Masukkan NIM atau username dan password. Peran akun dikenali otomatis setelah autentikasi berhasil.',
       'Akun mahasiswa dibuat Admin Prodi melalui impor roster resmi. Hubungi Admin Prodi untuk pembuatan atau pemulihan akun.',
+      'Untuk reset password, Admin Prodi memverifikasi identitas mahasiswa secara langsung, memakai tindakan Reset password pada dashboard, lalu memberikan password sementara secara pribadi. Password lama dan semua sesi lama langsung dicabut.',
       'Menu Dashboard menampilkan ringkasan sesuai peran. Sidebar di desktop atau menu hamburger di ponsel berpindah halaman; menu Panduan selalu tersedia.',
       'Buka Edit Profil untuk memperbarui nama, username, email, nomor telepon, dan password. Perubahan password meminta password saat ini.',
       'Gunakan Keluar untuk mengakhiri sesi. Jangan membagikan password atau membiarkan akun tetap terbuka di perangkat umum.',

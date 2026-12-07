@@ -244,6 +244,8 @@ function App() {
   const [lecturerEditDraft, setLecturerEditDraft] = useState({});
   const [advisorDraft, setAdvisorDraft] = useState({});
   const [advisorBusyNim, setAdvisorBusyNim] = useState('');
+  const [resetBusyNim, setResetBusyNim] = useState('');
+  const [studentResetCredential, setStudentResetCredential] = useState(null);
   const [, setAdminSettings] = useState([]);
   const [adminAuditLogs, setAdminAuditLogs] = useState([]);
   const [advisorHistory, setAdvisorHistory] = useState([]);
@@ -934,6 +936,7 @@ function App() {
 
     setStudentRosterBusy(true);
     setStudentCredentials([]);
+    setStudentResetCredential(null);
     try {
       const body = new FormData();
       body.append('file', studentRosterFile);
@@ -994,6 +997,7 @@ function App() {
     setKhsPreview(null);
     setView('dashboard');
     setStudentCredentials([]);
+    setStudentResetCredential(null);
   };
 
   const openInterests = () => {
@@ -1136,6 +1140,23 @@ function App() {
       setActionMessage(error.message || 'Penetapan Dosen PA gagal.');
     } finally {
       setAdvisorBusyNim('');
+    }
+  };
+
+  const resetStudentPassword = async (student) => {
+    if (user?.role !== 'admin' || !window.confirm(
+      `Pastikan identitas ${student.full_name} (${student.nim}) sudah diverifikasi langsung sebelum mereset password. Lanjutkan?`,
+    )) return;
+    setResetBusyNim(student.nim);
+    setStudentResetCredential(null);
+    try {
+      const credential = await apiRequest(`/admin/students/${encodeURIComponent(student.nim)}/reset-password`, { method: 'POST' });
+      setStudentResetCredential(credential);
+      pushToast(`Password sementara untuk ${student.nim} siap diberikan secara pribadi.`, 'success');
+    } catch (error) {
+      pushToast(error.message || 'Password tidak dapat direset.', 'error');
+    } finally {
+      setResetBusyNim('');
     }
   };
 
@@ -2559,6 +2580,15 @@ function App() {
             <span>Data diperbarui otomatis setiap 30 detik</span>
           </div>
           <SemesterCourseChart items={courseSemesterCounts} />
+          {studentResetCredential && (
+            <section className="notice" style={{ marginTop: 18 }} aria-live="polite">
+              <h3>Password sementara berhasil dibuat</h3>
+              <p>Berikan hanya kepada mahasiswa setelah verifikasi identitas secara langsung. Password ini hanya ditampilkan sekarang.</p>
+              <p><strong>NIM:</strong> {studentResetCredential.nim} · <strong>Username:</strong> {studentResetCredential.username}</p>
+              <p><strong>Password sementara:</strong> <code>{studentResetCredential.temporary_password}</code></p>
+              <button className="btn outline" type="button" onClick={() => setStudentResetCredential(null)}>Tutup dan hapus dari layar</button>
+            </section>
+          )}
           <section style={{ marginTop: 24 }}>
             <h3>Data Mahasiswa</h3>
             <div className="table-wrap">
@@ -2600,6 +2630,14 @@ function App() {
                         </button>
                       </td>
                       <td>
+                        <button
+                          className="btn outline"
+                          type="button"
+                          disabled={Boolean(resetBusyNim)}
+                          onClick={() => resetStudentPassword(student)}
+                        >
+                          {resetBusyNim === student.nim ? 'Mereset...' : 'Reset password'}
+                        </button>
                         <button
                           className="btn outline"
                           type="button"
@@ -4129,7 +4167,7 @@ function App() {
                   {loading ? 'Memproses...' : 'Masuk'}
                 </button>
               </form>
-              <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi. Hubungi Admin Prodi untuk pembuatan atau pemulihan akun.</p>
+              <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi. Lupa password? Hubungi Admin Prodi untuk verifikasi identitas dan reset password melalui panel Admin.</p>
             </>
           {!IS_PRODUCTION_ENVIRONMENT && (
             <div className="login-demo">

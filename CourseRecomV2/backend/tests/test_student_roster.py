@@ -1,12 +1,13 @@
 import csv
 from io import BytesIO, StringIO
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.database import SessionLocal
-from app.deps import get_password_hash
+from app.deps import create_access_token, get_password_hash
 from app.main import app
 from app.models import AuditLog, StudentRosterEntry, User
 
@@ -213,6 +214,73 @@ def test_roster_import_resets_unverified_legacy_account_credentials():
         temporary = result['credentials'][0]['temporary_password']
         assert client.post('/api/auth/login', json={'username': nim, 'password': temporary}).status_code == 200
     finally:
+        _cleanup([nim], admin_id)
+        client.close()
+
+
+def test_admin_password_reset_rotates_only_verified_roster_account():
+    nim = f'RESET{uuid4().hex[:8]}'
+    old_password = 'student-old-password-123'
+    client = TestClient(app)
+    admin_id = None
+    student_id = None
+    try:
+        headers = _login_admin(client)
+        db = SessionLocal()
+        admin_id = db.query(User.id).filter(User.nim == 'admin').scalar()
+        student = User(
+            nim=nim,
+            username=nim,
+            full_name='Mahasiswa Reset Uji',
+            program_study='Sistem dan Teknologi Informasi',
+            angkatan='2022',
+            role='mahasiswa',
+            password_hash=get_password_hash(old_password),
+        )
+        db.add(student)
+        db.flush()
+        student_id = student.id
+        db.add(StudentRosterEntry(
+            nim=nim,
+            full_name=student.full_name,
+            program_study=student.program_study,
+            angkatan=student.angkatan,
+            is_active=True,
+            registered_user_id=student.id,
+            imported_by=admin_id,
+            imported_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            registered_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        ))
+        db.commit()
+        old_token = create_access_token(student.nim, student.role, student.token_version)
+        db.close()
+
+        response = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
+        assert response.status_code == 200, response.text
+        assert response.headers['cache-control'] == 'no-store, private'
+        assert response.headers['pragma'] == 'no-cache'
+        temporary = response.json()['temporary_password']
+        assert len(temporary) >= 20
+        assert client.post('/api/auth/login', json={'username': nim, 'password': old_password}).status_code == 401
+        login = client.post('/api/auth/login', json={'username': nim, 'password': temporary})
+        assert login.status_code == 200
+        assert client.get('/api/auth/me', headers={'Authorization': f'Bearer {old_token}'}).status_code == 401
+
+        db = SessionLocal()
+        assert db.query(AuditLog).filter(
+            AuditLog.action == 'student_password_reset_by_admin',
+            AuditLog.entity_id == str(student_id),
+        ).count() == 1
+        db.close()
+    finally:
+        if student_id is not None:
+            db = SessionLocal()
+            db.query(AuditLog).filter(
+                AuditLog.action == 'student_password_reset_by_admin',
+                AuditLog.entity_id == str(student_id),
+            ).delete(synchronize_session=False)
+            db.commit()
+            db.close()
         _cleanup([nim], admin_id)
         client.close()
 

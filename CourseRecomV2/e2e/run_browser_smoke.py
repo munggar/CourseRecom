@@ -170,6 +170,16 @@ def run_browser_smoke() -> None:
                     initial_password = credentials['Password Awal']
                     assert len(initial_password) >= 12
 
+                    page.reload(wait_until='domcontentloaded')
+                    page.locator('.topbar-label').wait_for(state='visible', timeout=20000)
+                    student_row = page.locator('tr').filter(has_text=student_nim)
+                    student_row.get_by_role('button', name='Reset password').wait_for(state='visible', timeout=15000)
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    student_row.get_by_role('button', name='Reset password').click()
+                    page.get_by_role('heading', name='Password sementara berhasil dibuat').wait_for(state='visible', timeout=15000)
+                    temporary_password = page.locator('.notice code').inner_text()
+                    assert temporary_password and temporary_password != initial_password
+
                     # Student accounts are provisioned by the official admin roster only.
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
@@ -178,7 +188,7 @@ def run_browser_smoke() -> None:
                     assert page.get_by_text('Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi.').count() == 1
 
                     # An account created by Admin can sign in with its exported initial password.
-                    login(page, student_nim, initial_password)
+                    login(page, student_nim, temporary_password)
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
                     page.get_by_role('button', name='Upload KHS').click()
                     page.get_by_role('heading', name='Unggah KHS Lengkap').wait_for(

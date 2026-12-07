@@ -124,13 +124,13 @@ Semua endpoint selain health dan login memerlukan token Bearer. Endpoint mahasis
 | `GET` | `/api/admin/student-roster/template.xlsx` | Mengunduh template roster Excel (khusus Admin) |
 | `POST` | `/api/admin/student-roster/import` | Memvalidasi roster Excel/CSV dan membuat akun mahasiswa |
 | `GET` | `/api/admin/student-roster` | Ringkasan data roster dan akun yang dibuat |
+| `POST` | `/api/admin/students/{nim}/reset-password` | Reset password akun roster aktif (Admin, verifikasi identitas langsung, kredensial satu kali) |
 | `POST` | `/api/mahasiswa/khs/preview` | Unggah satu PDF atau beberapa gambar dan simpan pratinjau sementara |
 | `GET` | `/api/mahasiswa/khs` | Status dan hasil ekstraksi dokumen milik mahasiswa |
 | `POST` | `/api/mahasiswa/khs/{id}/confirm` | Validasi koreksi dan konfirmasi riwayat |
 | `GET` | `/api/mahasiswa/profil` | Profil akademik dari KHS yang dikonfirmasi |
 | `PUT` | `/api/mahasiswa/profil` | Memperbarui minat |
 | `GET` | `/api/mahasiswa/rekomendasi` | Profil, rekomendasi valid, kandidat ditolak, faktor dan model |
-| `PUT` | `/api/mahasiswa/rencana-studi/draft` | Menyimpan draft KRS di server tanpa mengunci kursi |
 | `PUT` | `/api/mahasiswa/rencana-studi/draft` | Menyimpan draft KRS di server tanpa mengunci kursi |
 | `GET` | `/api/admin/courses` | Katalog kurikulum |
 | `POST` | `/api/admin/courses` | Menambah mata kuliah |
