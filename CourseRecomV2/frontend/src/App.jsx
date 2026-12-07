@@ -2575,7 +2575,7 @@ function App() {
           {studentCredentials.length > 0 && (
             <section className="notice" style={{ marginTop: 24 }}>
               <h3>2. Kredensial akun awal siap diunduh</h3>
-              <p>{studentCredentials.length} password awal siap diunduh. File berisi NIM, username, dan password sementara acak. Password tidak disimpan sebagai teks biasa pada server dan tidak dapat ditampilkan kembali setelah halaman ini ditutup atau Admin keluar.</p>
+              <p>{studentCredentials.length} password awal siap diunduh. File berisi NIM, username, dan password awal bersama uhamka123. Password tidak disimpan sebagai teks biasa pada server dan tidak dapat ditampilkan kembali setelah halaman ini ditutup atau Admin keluar.</p>
               <button className="btn primary" type="button" onClick={downloadStudentCredentials}>
                 Unduh {studentCredentials.length} kredensial akun mahasiswa
               </button>
