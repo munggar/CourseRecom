@@ -87,7 +87,7 @@ def test_admin_import_creates_student_account():
         credential = result['credentials'][0]
         assert credential['nim'] == nim
         assert credential['username'] == nim
-        assert len(credential['temporary_password']) >= 12
+        assert credential['temporary_password'] == settings.student_default_password
 
         student_login = client.post(
             '/api/auth/login',
@@ -98,6 +98,7 @@ def test_admin_import_creates_student_account():
             },
         )
         assert student_login.status_code == 200, student_login.text
+        assert student_login.json()['password_change_recommended'] is True
         takeover = client.post('/api/auth/register', json={
             'nim': nim,
             'full_name': 'Mahasiswa Roster Uji',
@@ -106,7 +107,7 @@ def test_admin_import_creates_student_account():
             'angkatan': '2022',
             'password': 'attacker-selected-password',
         })
-        assert takeover.status_code == 400
+        assert takeover.status_code == 410
         still_owned_by_roster = client.post(
             '/api/auth/login',
             json={'username': nim, 'password': credential['temporary_password']},
@@ -154,6 +155,7 @@ def test_admin_import_creates_student_account():
             },
         )
         assert still_valid.status_code == 200, still_valid.text
+        assert still_valid.json()['password_change_recommended'] is True
 
         retired_invitation_endpoint = client.post(
             '/api/admin/student-roster/invitations.csv',
@@ -185,7 +187,7 @@ def test_public_signup_cannot_create_account_outside_official_roster():
             'angkatan': str(year),
             'password': 'manual-student-password-123',
         })
-        assert signup.status_code == 400, signup.text
+        assert signup.status_code == 410, signup.text
 
         db = SessionLocal()
         assert db.query(StudentRosterEntry).filter(StudentRosterEntry.nim == nim).first() is None
@@ -196,83 +198,20 @@ def test_public_signup_cannot_create_account_outside_official_roster():
         client.close()
 
 
-def test_eligible_continuing_student_can_register_once_without_invitation():
-    nim = f'CONT{uuid4().hex[:10]}'
+def test_public_self_registration_endpoint_is_gone():
     client = TestClient(app)
-    admin_id = None
     try:
-        headers = _login_admin(client)
-        db = SessionLocal()
-        admin_id = db.query(User.id).filter(User.nim == 'admin').scalar()
-        db.close()
-        csv_data = _roster_csv([[nim, 'Mahasiswa Lanjut Studi', 'Sistem dan Teknologi Informasi', '2022']])
-        imported = client.post(
-            '/api/admin/student-roster/import', headers=headers,
-            data={'registration_mode': 'self_registration'},
-            files={'file': ('eligible.csv', csv_data, 'text/csv')},
-        )
-        assert imported.status_code == 200, imported.text
-        assert imported.json()['created_accounts'] == 0
-        assert imported.json()['self_registration_eligible'] == 1
-        db = SessionLocal()
-        roster = db.query(StudentRosterEntry).filter(StudentRosterEntry.nim == nim).one()
-        assert roster.registered_user_id is None
-        assert roster.self_registration_eligible is True
-        assert roster.registration_mode == 'self_registration'
-        assert db.query(User).filter(User.nim == nim).first() is None
-        db.close()
-
-        body = {
-            'nim': nim, 'full_name': '  MAHASISWA   LANJUT STUDI ',
-            'program_study': 'STI', 'interests': 'Kecerdasan Bisnis',
-            'angkatan': '2022', 'password': 'continuing-student-password',
-        }
-        registered = client.post('/api/auth/register', json=body)
-        assert registered.status_code == 201, registered.text
-        assert client.post('/api/auth/login', json={'username': nim, 'password': body['password']}).status_code == 200
-        duplicate = client.post('/api/auth/register', json=body)
-        assert duplicate.status_code == 400
-        db = SessionLocal()
-        roster = db.query(StudentRosterEntry).filter(StudentRosterEntry.nim == nim).one()
-        student = db.query(User).filter(User.nim == nim).one()
-        assert roster.registered_user_id == student.id
-        assert roster.registration_source == 'self_registration'
-        assert roster.academic_status == 'enrolled'
-        assert roster.self_registration_eligible is False
-        db.close()
+        response = client.post('/api/auth/register', json={
+            'nim': 'CONT000001',
+            'full_name': 'Mahasiswa Lanjut Studi',
+            'program_study': 'STI',
+            'interests': 'Kecerdasan Bisnis',
+            'angkatan': '2022',
+            'password': 'continuing-student-password',
+        })
+        assert response.status_code == 410
+        assert 'dinonaktifkan' in response.json()['detail'].lower()
     finally:
-        _cleanup([nim], admin_id)
-        client.close()
-
-
-def test_self_registration_rejects_unknown_and_mismatched_roster_identity():
-    nim = f'ELIG{uuid4().hex[:10]}'
-    unknown_nim = f'UNKNOWN{uuid4().hex[:8]}'
-    client = TestClient(app)
-    admin_id = None
-    try:
-        headers = _login_admin(client)
-        db = SessionLocal()
-        admin_id = db.query(User.id).filter(User.nim == 'admin').scalar()
-        db.close()
-        imported = client.post(
-            '/api/admin/student-roster/import', headers=headers,
-            data={'registration_mode': 'self_registration'},
-            files={'file': ('eligible.csv', _roster_csv([[nim, 'Nama Terverifikasi', 'STI', '2022']]), 'text/csv')},
-        )
-        assert imported.status_code == 200, imported.text
-        payload = {'nim': nim, 'full_name': 'Nama Berbeda', 'program_study': 'STI', 'interests': 'Kecerdasan Bisnis', 'angkatan': '2022', 'password': 'continuing-student-password'}
-        mismatch = client.post('/api/auth/register', json=payload)
-        assert mismatch.status_code == 400
-        payload.update(nim=unknown_nim, full_name='Nama Terverifikasi')
-        unknown = client.post('/api/auth/register', json=payload)
-        assert unknown.status_code == 400
-        db = SessionLocal()
-        assert db.query(User).filter(User.nim.in_([nim, unknown_nim])).count() == 0
-        assert db.query(StudentRosterEntry).filter(StudentRosterEntry.nim == nim).one().self_registration_eligible is True
-        db.close()
-    finally:
-        _cleanup([nim, unknown_nim], admin_id)
         client.close()
 
 
@@ -366,9 +305,26 @@ def test_admin_password_reset_rotates_only_verified_roster_account():
         temporary = response.json()['temporary_password']
         assert len(temporary) >= 20
         assert client.post('/api/auth/login', json={'username': nim, 'password': old_password}).status_code == 401
-        login = client.post('/api/auth/login', json={'username': nim, 'password': temporary})
+        recovery = client.post('/api/auth/password/recover', json={
+            'nim': nim,
+            'current_password': temporary,
+            'new_password': 'student-new-password-123',
+        })
+        assert recovery.status_code == 200, recovery.text
+        assert recovery.headers['cache-control'] == 'no-store, private'
+        assert recovery.headers['pragma'] == 'no-cache'
+        assert client.post('/api/auth/login', json={'username': nim, 'password': temporary}).status_code == 401
+        login = client.post('/api/auth/login', json={'username': nim, 'password': 'student-new-password-123'})
         assert login.status_code == 200
+        assert login.json()['password_change_recommended'] is False
         assert client.get('/api/auth/me', headers={'Authorization': f'Bearer {old_token}'}).status_code == 401
+
+        recovery_audit = SessionLocal()
+        assert recovery_audit.query(AuditLog).filter(
+            AuditLog.action == 'password_recovered',
+            AuditLog.entity_id == str(student_id),
+        ).count() == 1
+        recovery_audit.close()
 
         db = SessionLocal()
         assert db.query(AuditLog).filter(

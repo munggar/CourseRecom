@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     bootstrap_admin_nim: str | None = None
     bootstrap_admin_name: str | None = None
     bootstrap_admin_password: str | None = None
+    student_default_password: str = 'uhamka123'
     recommendation_weights: str = '{"similar_students":0.30,"academic_history":0.25,"interest":0.20,"curriculum":0.15,"course_pattern":0.10}'
     passing_grades: str = 'A,A-,B+,B,B-,C+,C,C-,D'
     total_curriculum_sks: int = 144
@@ -62,6 +63,9 @@ class Settings(BaseSettings):
                 'BOOTSTRAP_ADMIN_NIM, BOOTSTRAP_ADMIN_NAME, and '
                 'BOOTSTRAP_ADMIN_PASSWORD must be configured together'
             )
+
+        if not 8 <= len(self.student_default_password.encode('utf-8')) <= 72:
+            raise ValueError('STUDENT_DEFAULT_PASSWORD must be 8-72 bytes')
 
         demo_seed_environments = {'development', 'dev', 'testing', 'test'}
         if self.seed_demo_users is None:
