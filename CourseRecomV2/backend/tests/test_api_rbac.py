@@ -972,6 +972,14 @@ def test_student_recommendations_separate_mandatory_courses_from_optional_recomm
     student_nim = f'RC{suffix}'
     mandatory_code = f'WM{suffix[:6]}'
     optional_code = f'PL{suffix[:6]}'
+    semester_five_courses = [
+        (f'S5A{suffix[:5]}', 'Kemuhammadiyahan', 'MKWU / AIK', 2, ''),
+        (f'S5B{suffix[:5]}', 'Pengembangan Sistem Informasi Manajemen', 'Manajemen & Sistem Informasi', 3, 'Manajemen Informasi Perusahaan'),
+        (f'S5C{suffix[:5]}', 'Mobile Application', 'Inti Teknologi & Pemrograman', 2, 'Pemrograman Web'),
+        (f'S5D{suffix[:5]}', 'Praktikum Mobile Application', 'Inti Teknologi & Pemrograman', 1, 'Praktikum Pemrograman Web'),
+        (f'S5E{suffix[:5]}', 'Perancangan Infrastruktur Teknologi Informasi', 'Inti Teknologi & Pemrograman', 2, 'Jaringan Komputer dan Komunikasi Data'),
+        (f'S5F{suffix[:5]}', 'Manajemen Proyek dan Perubahan', 'Manajemen & Sistem Informasi', 3, 'Metodologi Pengembangan Sistem Informasi'),
+    ]
     db = SessionLocal()
     student = User(
         nim=student_nim,
@@ -1001,7 +1009,18 @@ def test_student_recommendations_separate_mandatory_courses_from_optional_recomm
         category='Matkul Pengayaan',
         is_active=True,
     )
-    db.add_all([student, mandatory_course, optional_course])
+    workbook_courses = [Course(
+        code=code,
+        name=name,
+        sks=sks,
+        semester=5,
+        available_semesters='5',
+        category=category,
+        description='Wajib Semester 5',
+        prerequisite_text=prerequisite,
+        is_active=True,
+    ) for code, name, category, sks, prerequisite in semester_five_courses]
+    db.add_all([student, mandatory_course, optional_course, *workbook_courses])
     db.commit()
     db.refresh(student)
     db.add(KhsDocument(
@@ -1024,14 +1043,17 @@ def test_student_recommendations_separate_mandatory_courses_from_optional_recomm
         assert response.status_code == 200
         result = response.json()
         assert all(item['mandatory'] is False for item in result['recommendations'])
-        assert [item['code'] for item in result['mandatory_courses']] == [mandatory_code]
-        assert result['mandatory_courses'][0]['mandatory'] is True
-        assert result['mandatory_courses'][0]['description'] == 'Wajib Semester 5'
+        mandatory_by_code = {item['code']: item for item in result['mandatory_courses']}
+        assert mandatory_code in mandatory_by_code
+        assert mandatory_by_code[mandatory_code]['mandatory'] is True
+        assert mandatory_by_code[mandatory_code]['description'] == 'Wajib Semester 5'
         assert optional_code in [item['code'] for item in result['recommendations']]
+        mandatory_names = {item['name'] for item in result['mandatory_courses']}
+        assert {name for _, name, _, _, _ in semester_five_courses} <= mandatory_names
     finally:
         db = SessionLocal()
         db.query(KhsDocument).filter(KhsDocument.filename == 'rekomendasi-uji.json').delete(synchronize_session=False)
-        db.query(Course).filter(Course.code.in_([mandatory_code, optional_code])).delete(synchronize_session=False)
+        db.query(Course).filter(Course.code.in_([mandatory_code, optional_code, *(row[0] for row in semester_five_courses)])).delete(synchronize_session=False)
         db.query(User).filter(User.nim == student_nim).delete(synchronize_session=False)
         db.commit()
         db.close()

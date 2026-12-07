@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timedelta
 from io import BytesIO, StringIO
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from openpyxl import Workbook as ExcelWorkbook, load_workbook
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -48,6 +48,7 @@ from app.services.capacity import (
 )
 from app.services.recommendation import train_similarity_model
 from app.services.audit import write_audit
+from app.services.login_rate_limit import check_login_attempt, record_login_failure, record_sensitive_operation
 from app.services.scheduling import ALLOWED_DAYS, build_available_start_times, validate_class_schedule, validate_room_code
 from app.services.time_utils import utc_now_naive, utc_isoformat
 from app.services.validation import assert_krs_period_open, get_sks_quota
@@ -451,15 +452,19 @@ def generate_student_roster_invitations():
 @router.post('/admin/students/{nim}/reset-password')
 def reset_student_password(
     nim: str,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles('admin')),
 ):
+    identity = f'password-reset:{nim.strip()}'
+    check_login_attempt(request, identity)
     roster = db.query(StudentRosterEntry).filter(
         StudentRosterEntry.nim == nim.strip(),
         StudentRosterEntry.is_active.is_(True),
     ).with_for_update().first()
     student = db.query(User).filter(User.nim == nim.strip(), User.role == 'mahasiswa').with_for_update().first()
     if not roster or not student or roster.registered_user_id != student.id:
+        record_login_failure(request, identity)
         raise HTTPException(status_code=404, detail='Akun mahasiswa tidak ditemukan pada roster aktif.')
 
     temporary_password = secrets.token_urlsafe(18)
@@ -475,6 +480,7 @@ def reset_student_password(
         {'token_version': student.token_version},
     )
     db.commit()
+    record_sensitive_operation(request, identity)
     return JSONResponse(
         content={
             'nim': student.nim,

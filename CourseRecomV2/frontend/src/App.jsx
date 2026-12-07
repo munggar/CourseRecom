@@ -276,6 +276,7 @@ function App() {
   const [kprsDraft, setKprsDraft] = useState({ planId: '', courses: '', reason: '' });
   const hasPendingStudentPlan = studyPlans.some((plan) => plan.status === 'pending');
   const [studyPlanBusy, setStudyPlanBusy] = useState(false);
+  const [draftSaveStatus, setDraftSaveStatus] = useState('idle');
   const studyPlanSubmissionRef = useRef(false);
   const draftSaveTimerRef = useRef(null);
   const [reviewNotes, setReviewNotes] = useState({});
@@ -1058,14 +1059,17 @@ function App() {
     if (existingDraft && JSON.stringify(selectedCodes) === JSON.stringify(savedCodes) && JSON.stringify(selectedClasses) === JSON.stringify(savedClasses)) return undefined;
     window.clearTimeout(draftSaveTimerRef.current);
     draftSaveTimerRef.current = window.setTimeout(async () => {
+      setDraftSaveStatus('saving');
       try {
         const saved = await apiRequest('/mahasiswa/rencana-studi/draft', {
           method: 'PUT',
           body: JSON.stringify({ course_codes: draftCourses.map((course) => course.code), class_selections: selectedClasses }),
         });
         setStudyPlans((previous) => [saved, ...previous.filter((plan) => plan.id !== saved.id)]);
+        setDraftSaveStatus('saved');
       } catch (error) {
         console.error('Study plan draft save failed', error);
+        setDraftSaveStatus('error');
       }
     }, 700);
     return () => window.clearTimeout(draftSaveTimerRef.current);
@@ -3112,7 +3116,7 @@ function App() {
                     <span className="ml-engine-live"><i /> INFERENCE AKTIF</span>
                   </div>
                   <div className="ml-engine-mode">
-                    <strong>{recommendationResult.model.inference_mode_label || 'Hybrid recommender'}</strong>
+                    <strong>{recommendationResult.model.inference_mode_label || 'Rekomendasi CourseRecom'}</strong>
                     <span>
                       {recommendationResult.model.inference_mode === 'collaborative_plus_content'
                         ? 'Pola mahasiswa serupa tersedia dan digabungkan dengan analisis konten mata kuliah.'
@@ -3176,7 +3180,7 @@ function App() {
                   </div>
                   <p className="ml-course-explanation">
                     <Sparkles size={17} aria-hidden="true" />
-                    <span><strong>Direkomendasikan oleh mesin rekomendasi hybrid CourseRecom.</strong> {item.recommendation_explanation || 'Skor menggabungkan riwayat akademik, kecocokan minat yang tersedia, prasyarat, dan kurikulum.'} Skor ini menunjukkan kecocokan rekomendasi, bukan probabilitas kelulusan.</span>
+                    <span><strong>Direkomendasikan oleh sistem CourseRecom.</strong> {item.recommendation_explanation || 'Skor menggabungkan riwayat akademik, kecocokan minat yang tersedia, prasyarat, dan kurikulum.'} Skor ini menunjukkan kecocokan rekomendasi, bukan probabilitas kelulusan.</span>
                   </p>
                   {item.description && <p>{item.description}</p>}
                   {item.prerequisite_text && (
@@ -3243,6 +3247,12 @@ function App() {
           )}
           <div className="draft-summary">
             <strong>Draft KRS:</strong> {draftCourses.length} mata kuliah · {totalDraftSks} / {kuotaSks} SKS
+            <span className={`draft-save-status draft-save-status-${draftSaveStatus}`} role="status" aria-live="polite">
+              {draftSaveStatus === 'saving' ? 'Menyimpan draft…' : draftSaveStatus === 'saved' ? 'Draft tersimpan' : draftSaveStatus === 'error' ? 'Draft belum tersimpan ke server. Periksa koneksi lalu ubah draft untuk mencoba lagi.' : 'Perubahan draft tersimpan otomatis.'}
+            </span>
+            <div className="draft-quota-meter" role="progressbar" aria-label="Pemakaian batas SKS" aria-valuemin={0} aria-valuemax={kuotaSks} aria-valuenow={Math.min(totalDraftSks, kuotaSks)}>
+              <span style={{ width: `${kuotaSks > 0 ? Math.min(100, (totalDraftSks / kuotaSks) * 100) : 0}%` }} />
+            </div>
             {approvedStudyPlan && <span className="draft-lock-status"><CheckCircle2 size={16} /> KRS disetujui dan terkunci</span>}
           </div>
           <p className="muted">Batas SKS semester ini mengikuti IPK: 24 SKS untuk IPK ≥ 3,35; 22 SKS untuk IPK ≥ 3,00 dan &lt; 3,35; dan 20 SKS untuk IPK di bawah 3,00. Jika IPK belum tersedia, batasnya 20 SKS.</p>
@@ -3420,15 +3430,15 @@ function App() {
       return (
         <div className="card">
           <div className="ml-about-hero">
-            <span className="ml-brand-badge"><BrainCircuit size={16} /> HYBRID RECOMMENDATION ENGINE</span>
+            <span className="ml-brand-badge"><BrainCircuit size={16} /> REKOMENDASI AKADEMIK</span>
             <h2>CourseRecom — Rekomendasi Mata Kuliah Cerdas</h2>
-            <p>CourseRecom menggunakan pendekatan hybrid <strong>weighted nearest-neighbor collaborative filtering</strong> dan <strong>content-based recommendation</strong> untuk membantu mahasiswa menyusun pilihan studi berdasarkan data akademiknya.</p>
+            <p>CourseRecom memeringkat mata kuliah dengan aturan akademik dan data yang tersedia. Jika kelompok mahasiswa pembanding memadai, sinyal kemiripan digabungkan dengan analisis konten; jika belum, sistem memakai content-based fallback.</p>
           </div>
           <h3>Bagaimana model bekerja?</h3>
           <div className="ml-process-grid">
             <article><span>01</span><strong>Riwayat akademik</strong><p>KHS dikonversi menjadi histori mata kuliah dan nilai yang dapat dibandingkan.</p></article>
-            <article><span>02</span><strong>Mahasiswa serupa</strong><p>Sistem membandingkan mata kuliah dan nilai untuk menemukan histori mahasiswa yang paling mirip.</p></article>
-            <article><span>03</span><strong>Skor rekomendasi</strong><p>Sinyal collaborative filtering digabungkan dengan minat, nilai prasyarat/IPK, dan kesesuaian kurikulum.</p></article>
+            <article><span>02</span><strong>Data pembanding (jika tersedia)</strong><p>Sistem membandingkan riwayat mahasiswa serupa bila datanya memadai; jika tidak, sistem memakai data akademik dan katalog.</p></article>
+            <article><span>03</span><strong>Skor rekomendasi</strong><p>Skor memakai minat, nilai prasyarat/IPK, kesesuaian kurikulum, serta sinyal pembanding bila tersedia.</p></article>
             <article><span>04</span><strong>Validasi akademik</strong><p>Hasil diperiksa kembali terhadap prasyarat, mata kuliah yang sudah lulus, dan batas SKS sebelum ditampilkan.</p></article>
           </div>
           <p className="ml-method-note">Kemiripan collaborative memakai 0,8 × Jaccard histori mata kuliah + 0,2 × kesamaan nilai pada mata kuliah yang sama. Sistem memprioritaskan peer aktif dari program studi yang sama, lalu menggunakan hingga 20 peer dengan skor tertinggi.</p>
@@ -4149,6 +4159,9 @@ function App() {
     : user?.role === 'dosen' ? 'Dashboard Dosen PA' : 'Dashboard Admin Prodi';
 
   if (!user) {
+    const registrationPrograms = Object.keys(programInterestCatalog);
+    const selectedProgram = canonicalProgramName(registrationDraft.program_study);
+    const registrationInterests = programInterestCatalog[selectedProgram]?.options || [];
     return (
       <div className="app-shell" style={{ padding: '40px 24px' }}>
         <div className="toast-viewport" aria-live="polite">
@@ -4167,18 +4180,18 @@ function App() {
           <div className="login-brand-block">
             <img src="/logo.png" alt="CourseRecom logo" style={{ width: 88, height: 88 }} />
             <h2>CourseRecom</h2>
-            <span className="ml-brand-badge"><BrainCircuit size={16} /> HYBRID RECOMMENDATION ENGINE</span>
+            <span className="ml-brand-badge"><BrainCircuit size={16} /> REKOMENDASI AKADEMIK</span>
             <h3>Rencanakan Studi Lebih Cerdas</h3>
             <p>Analisis kemiripan riwayat akademik, minat, nilai prasyarat, dan kurikulum untuk membantu menemukan rekomendasi mata kuliah yang lebih relevan.</p>
-            <div className="login-ml-tags"><span>Academic History</span><span>Similar Students</span><span>Smart Recommendation</span></div>
+            <div className="login-ml-tags"><span>Riwayat akademik</span><span>Minat mahasiswa</span><span>Rekomendasi mata kuliah</span></div>
           </div>
             {authMode === 'register' ? (
               <form className="form-grid" onSubmit={registerEligibleStudent}>
                 <p className="muted">Pendaftaran ini hanya untuk mahasiswa lanjut studi yang datanya telah diimpor dan diverifikasi Admin Prodi.</p>
                 <label><span className="muted">NIM resmi</span><input required value={registrationDraft.nim} onChange={(event) => setRegistrationDraft({ ...registrationDraft, nim: event.target.value })} /></label>
                 <label><span className="muted">Nama lengkap sesuai roster</span><input required value={registrationDraft.full_name} onChange={(event) => setRegistrationDraft({ ...registrationDraft, full_name: event.target.value })} /></label>
-                <label><span className="muted">Program studi</span><select value={registrationDraft.program_study} onChange={(event) => setRegistrationDraft({ ...registrationDraft, program_study: event.target.value, interests: PROGRAM_INTERESTS[event.target.value]?.options?.[0] || '' })}>{Object.keys(PROGRAM_INTERESTS).map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
-                <label><span className="muted">Bidang minat</span><select value={registrationDraft.interests} onChange={(event) => setRegistrationDraft({ ...registrationDraft, interests: event.target.value })}>{(PROGRAM_INTERESTS[registrationDraft.program_study]?.options || []).map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                <label><span className="muted">Program studi</span><select value={selectedProgram} onChange={(event) => setRegistrationDraft({ ...registrationDraft, program_study: event.target.value, interests: programInterestCatalog[event.target.value]?.options?.[0] || '' })}>{registrationPrograms.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
+                <label><span className="muted">Bidang minat</span><select value={registrationDraft.interests} onChange={(event) => setRegistrationDraft({ ...registrationDraft, interests: event.target.value })}>{registrationInterests.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
                 <label><span className="muted">Angkatan</span><input required inputMode="numeric" maxLength={4} value={registrationDraft.angkatan} onChange={(event) => setRegistrationDraft({ ...registrationDraft, angkatan: event.target.value })} /></label>
                 <label><span className="muted">Buat password (minimal 8 karakter)</span><input required type="password" autoComplete="new-password" minLength={8} value={registrationDraft.password} onChange={(event) => setRegistrationDraft({ ...registrationDraft, password: event.target.value })} /></label>
                 <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Memverifikasi...' : 'Verifikasi & daftar'}</button>

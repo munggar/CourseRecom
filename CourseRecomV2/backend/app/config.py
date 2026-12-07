@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     jwt_secret: str = 'course-recom-dev-secret-change-me'
     qr_verification_secret: str = 'course-recom-dev-qr-secret-change-me'
     gemini_api_key: str = ''
-    gemini_model: str = 'gemini-2.0-flash-lite'
+    gemini_model: str = 'gemini-3.8-flash'
     frontend_url: str = 'http://localhost:5173'
     cors_allowed_origins: str = ''
     login_rate_limit_attempts: int = 5

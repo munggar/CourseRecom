@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from app.database import SessionLocal
+from app.config import settings
 from app.deps import create_access_token, get_password_hash
 from app.main import app
 from app.models import AuditLog, StudentRosterEntry, User
@@ -375,6 +376,14 @@ def test_admin_password_reset_rotates_only_verified_roster_account():
             AuditLog.entity_id == str(student_id),
         ).count() == 1
         db.close()
+
+        # Repeated sensitive resets share the configured IP cooldown with login throttling.
+        for _ in range(settings.login_rate_limit_attempts - 2):
+            repeated = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
+            assert repeated.status_code == 200, repeated.text
+        blocked = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
+        assert blocked.status_code == 429
+        assert int(blocked.headers['retry-after']) > 0
     finally:
         if student_id is not None:
             db = SessionLocal()

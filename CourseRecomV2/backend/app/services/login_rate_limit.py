@@ -32,6 +32,15 @@ def check_login_attempt(request: Request, identity: str) -> None:
 
 
 def record_login_failure(request: Request, identity: str) -> None:
+    _record_attempt(request, identity)
+
+
+def record_sensitive_operation(request: Request, identity: str) -> None:
+    """Count authenticated but sensitive operations against the same IP cooldown."""
+    _record_attempt(request, identity)
+
+
+def _record_attempt(request: Request, identity: str) -> None:
     now = monotonic()
     with _lock:
         keys = _keys(request, identity)

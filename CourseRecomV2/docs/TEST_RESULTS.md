@@ -6,10 +6,10 @@ Date: 7 December 2026. Branch under verification: `fix/dual-onboarding-security-
 
 Final local results for the current implementation:
 
-- Backend `pytest`: **135 passed** (65.93 s). Includes fresh/legacy migration tests.
+- Backend `pytest`: **135 passed** (72.41 s). Includes fresh/legacy migration tests and the new grade/course/reset limiter regressions. Retest used a project-local `--basetemp` after Windows denied access to pytest's shared temporary directory.
 - Frontend unit tests: **3 passed**.
 - Frontend production build: **passed**.
-- Frontend lint: **passed with four React hook warnings** (3 `set-state-in-effect`, 1 `preserve-manual-memoization`).
+- Frontend lint: **passed with four existing React warnings** (3 `set-state-in-effect`, 1 `preserve-manual-memoization`).
 - Playwright Chromium E2E: **passed** for Admin regular import, re-import without credential rotation, eligibility-only import, lanjut studi registration/login, password reset, and student dashboard/KHS entry.
 - Submission ZIP builder: **passed**, 130 files packaged; validation found no `.vscode`, database, actual environment secrets, or `DATA MK UNTUK-ADMIN COURSE RECOM.xlsx` entries.
 - Python compile check: **passed**.
