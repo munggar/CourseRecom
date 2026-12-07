@@ -17,32 +17,46 @@ down_revision = '20261207_07'
 branch_labels = None
 depends_on = None
 
+_REVIEW_NAME = 'Akun legacy perlu verifikasi'
+_REVIEW_PROGRAM = 'Belum diverifikasi'
+_REVIEW_ANGKATAN = '0000'
+
 
 def _normalized(value: object) -> str:
     return ' '.join(str(value or '').strip().casefold().split())
 
 
-def _legacy_identity(user) -> dict | None:
+def _legacy_identity(user) -> tuple[dict, bool] | None:
     raw_nim = user.get('nim')
     nim = str(raw_nim or '').strip()
+
+    # NIM is the durable account key. Do not rewrite it or infer a new NIM.
+    if not nim or nim != str(raw_nim or '') or not 2 <= len(nim) <= 20:
+        return None
+
     full_name = str(user.get('full_name') or '').strip()
     program_study = str(user.get('program_study') or '').strip()
     angkatan = str(user.get('angkatan') or '').strip()
+    needs_review = False
 
-    # Do not silently rewrite identity data while migrating accounts.
-    if not nim or nim != str(raw_nim or '') or not 2 <= len(nim) <= 20:
-        return None
-    if not 2 <= len(full_name) <= 120 or not program_study:
-        return None
+    # The roster schema requires these fields. Keep any valid existing value;
+    # explicitly mark placeholders so Admin can repair them from an official roster.
+    if not 2 <= len(full_name) <= 120:
+        full_name = f'{_REVIEW_NAME} ({nim})'[:120]
+        needs_review = True
+    if not 1 <= len(program_study) <= 120:
+        program_study = _REVIEW_PROGRAM
+        needs_review = True
     if not re.fullmatch(r'\d{4}', angkatan):
-        return None
+        angkatan = _REVIEW_ANGKATAN
+        needs_review = True
 
-    return {
+    return ({
         'nim': nim,
         'full_name': full_name,
         'program_study': program_study,
         'angkatan': angkatan,
-    }
+    }, needs_review)
 
 
 def _identity_matches(roster, identity: dict) -> bool:
@@ -78,16 +92,11 @@ def upgrade() -> None:
     ).mappings().all()
 
     for user in legacy_students:
-        identity = _legacy_identity(user)
-        if not identity:
-            # Incomplete legacy profiles remain unlinked for Admin review.
+        resolved = _legacy_identity(user)
+        if not resolved:
+            # An account without a usable NIM cannot be safely keyed to a roster.
             continue
-
-        existing = bind.execute(
-            sa.select(roster_entries).where(
-                roster_entries.c.nim == identity['nim']
-            )
-        ).mappings().first()
+        identity, identity_needs_review = resolved
 
         linked_elsewhere = bind.execute(
             sa.select(roster_entries.c.id).where(
@@ -96,25 +105,33 @@ def upgrade() -> None:
             ).limit(1)
         ).first()
         if linked_elsewhere:
+            # Never move an account away from an already linked NIM.
             continue
 
+        existing = bind.execute(
+            sa.select(roster_entries).where(
+                roster_entries.c.nim == identity['nim']
+            )
+        ).mappings().first()
+
         if existing:
-            # Never reactivate an inactive roster, overwrite mismatched identity,
-            # or steal a roster that is already linked to a different account.
+            # An inactive official roster is an intentional access restriction.
+            # A row already linked to a different account is an identity conflict.
             if not existing['is_active']:
                 continue
             if existing['registered_user_id'] is not None:
-                continue
-            if not _identity_matches(existing, identity):
+                # It is already linked to this user or is owned by another account.
                 continue
 
+            matches = _identity_matches(existing, identity)
+            needs_review = identity_needs_review or not matches
             updates = {
                 'registered_user_id': user['id'],
                 'registered_at': existing['registered_at'] or now,
                 'registration_mode': 'legacy_migration',
                 'student_type': 'legacy_existing',
                 'self_registration_eligible': False,
-                'academic_status': 'legacy_migrated',
+                'academic_status': 'legacy_needs_review' if needs_review else 'legacy_migrated',
                 'registration_code_hash': None,
                 'registration_code_expires_at': None,
             }
@@ -125,16 +142,13 @@ def upgrade() -> None:
             )
             continue
 
-        # An existing active CourseRecom account is treated as a legacy
-        # application account for continuity. This is not a claim that an
-        # external UHAMKA SIAKAD/CONNECT service independently verified it.
         values = {
             **identity,
             'is_active': True,
             'registration_mode': 'legacy_migration',
             'student_type': 'legacy_existing',
             'self_registration_eligible': False,
-            'academic_status': 'legacy_migrated',
+            'academic_status': 'legacy_needs_review' if identity_needs_review else 'legacy_migrated',
             'verified_at': None,
             'registration_source': 'legacy_migration',
             'registration_code_hash': None,

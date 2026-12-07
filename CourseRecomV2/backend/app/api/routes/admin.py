@@ -261,7 +261,14 @@ async def import_student_roster(
             user = db.query(User).filter(User.nim == item['nim']).with_for_update().first()
             if user and user.role != 'mahasiswa':
                 raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah digunakan akun non-mahasiswa.')
-            if user and (
+            legacy_review_link = bool(
+                existing
+                and user
+                and existing.registered_user_id == user.id
+                and existing.registration_mode == 'legacy_migration'
+                and existing.academic_status == 'legacy_needs_review'
+            )
+            if user and not legacy_review_link and (
                 _roster_name(user.full_name) != _roster_name(item['full_name'])
                 or normalize_program_name(user.program_study or '') != item['program_study']
                 or (user.angkatan or '') != item['angkatan']
@@ -321,8 +328,14 @@ async def import_student_roster(
                     existing.full_name != item['full_name']
                     or existing.program_study != item['program_study']
                     or existing.angkatan != item['angkatan']
-                ):
+                ) and not legacy_review_link:
                     raise HTTPException(status_code=409, detail=f'Roster NIM {item["nim"]} sudah terkait akun dan tidak dapat ditimpa.')
+                if legacy_review_link:
+                    # Admin's official roster resolves the incomplete legacy profile.
+                    # Keep the existing password hash and token version unchanged.
+                    user.full_name = item['full_name']
+                    user.program_study = item['program_study']
+                    user.angkatan = item['angkatan']
                 existing.full_name = item['full_name']
                 existing.program_study = item['program_study']
                 existing.angkatan = item['angkatan']

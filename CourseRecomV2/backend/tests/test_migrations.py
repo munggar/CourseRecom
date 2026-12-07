@@ -179,14 +179,28 @@ def test_legacy_migration_preserves_academic_history_and_backfills_access_roster
         assert legacy_roster.registration_source == 'legacy_migration'
         assert legacy_roster.registered_at is not None
 
+        incomplete_roster = connection.execute(text(
+            "SELECT nim, registered_user_id, registration_mode, academic_status, "
+            "program_study, angkatan FROM student_roster_entries WHERE nim = 'LEGACY2'"
+        )).one()
+        assert incomplete_roster.nim == 'LEGACY2'
+        assert incomplete_roster.registered_user_id == 2
+        assert incomplete_roster.registration_mode == 'legacy_migration'
+        assert incomplete_roster.academic_status == 'legacy_needs_review'
+        assert incomplete_roster.program_study == 'Belum diverifikasi'
+        assert incomplete_roster.angkatan == '2022'
+
         assert connection.execute(text(
             "SELECT COUNT(*) FROM student_roster_entries "
-            "WHERE nim IN ('LEGACY2', 'LEGACY3', 'LEGACYDOSEN')"
+            "WHERE nim IN ('LEGACY3', 'LEGACYDOSEN')"
         )).scalar_one() == 0
-        # The password hash of the existing student account remains unchanged.
+        # Existing credentials and session versions are not part of the backfill.
         assert connection.execute(text(
             "SELECT password_hash FROM users WHERE id = 1"
         )).scalar_one() == 'legacy-password-hash'
+        assert connection.execute(text(
+            "SELECT password_hash FROM users WHERE id = 2"
+        )).scalar_one() == 'incomplete-password-hash'
 
     assert {'semester', 'grade_point', 'is_passed'} <= {
         column['name'] for column in inspect(engine).get_columns('student_records')

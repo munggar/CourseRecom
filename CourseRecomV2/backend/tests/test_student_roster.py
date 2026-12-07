@@ -261,6 +261,86 @@ def test_roster_import_links_matching_legacy_account_without_changing_password()
         client.close()
 
 
+def test_admin_roster_import_repairs_legacy_review_account_without_rotating_credentials():
+    nim = f'LEGACYREVIEW{uuid4().hex[:6]}'
+    old_password = 'legacy-review-password-123'
+    old_password_hash = get_password_hash(old_password)
+    old_token_version = 4
+    client = TestClient(app)
+    admin_id = None
+    try:
+        headers = _login_admin(client)
+        db = SessionLocal()
+        admin_id = db.query(User.id).filter(User.nim == 'admin').scalar()
+        legacy = User(
+            nim=nim,
+            username=nim,
+            full_name='Mahasiswa Legacy Lama',
+            program_study=None,
+            angkatan='',
+            role='mahasiswa',
+            password_hash=old_password_hash,
+            token_version=old_token_version,
+        )
+        db.add(legacy)
+        db.flush()
+        legacy_id = legacy.id
+        db.add(StudentRosterEntry(
+            nim=nim,
+            full_name='Akun legacy perlu verifikasi',
+            program_study='Belum diverifikasi',
+            angkatan='0000',
+            is_active=True,
+            registration_mode='legacy_migration',
+            student_type='legacy_existing',
+            self_registration_eligible=False,
+            academic_status='legacy_needs_review',
+            registration_source='legacy_migration',
+            registered_user_id=legacy.id,
+            imported_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            registered_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        ))
+        db.commit()
+        db.close()
+
+        imported = client.post(
+            '/api/admin/student-roster/import',
+            headers=headers,
+            files={
+                'file': (
+                    'legacy-review.csv',
+                    _roster_csv([[nim, 'Mahasiswa Sesuai Data Resmi', 'Sistem dan Teknologi Informasi', '2022']]),
+                    'text/csv',
+                )
+            },
+        )
+        assert imported.status_code == 200, imported.text
+        result = imported.json()
+        assert result['created_accounts'] == 0
+        assert result['already_registered'] == 1
+        assert result['credentials'] == []
+
+        db = SessionLocal()
+        legacy = db.query(User).filter(User.id == legacy_id).one()
+        roster = db.query(StudentRosterEntry).filter(StudentRosterEntry.nim == nim).one()
+        assert legacy.full_name == 'Mahasiswa Sesuai Data Resmi'
+        assert legacy.program_study == 'Sistem dan Teknologi Informasi'
+        assert legacy.angkatan == '2022'
+        assert legacy.password_hash == old_password_hash
+        assert legacy.token_version == old_token_version
+        assert roster.registered_user_id == legacy.id
+        assert roster.academic_status == 'enrolled'
+        assert roster.registration_source == 'admin_import'
+        assert client.post(
+            '/api/auth/login',
+            json={'username': nim, 'password': old_password},
+        ).status_code == 200
+        db.close()
+    finally:
+        _cleanup([nim], admin_id)
+        client.close()
+
+
 def test_admin_password_reset_rotates_only_verified_roster_account():
     nim = f'RESET{uuid4().hex[:8]}'
     old_password = 'student-old-password-123'

@@ -13,7 +13,9 @@
 - Add migration `20261207_08` to backfill existing active mahasiswa accounts with complete identity data into the roster and link them to their existing account IDs.
 - Preserve the student's existing password hash and session version; do not create duplicate users or issue temporary passwords.
 - Mark rows as `legacy_migration` / `legacy_existing` so the transition is distinguishable from a fresh official roster import.
-- Leave inactive accounts, non-student roles, incomplete identity records, inactive roster entries and identity conflicts untouched for Admin review.
+- Link active legacy student accounts with a valid NIM even when profile fields are incomplete; use explicit `legacy_needs_review` placeholders so the update does not lock them out.
+- Allow Admin's official roster import to repair a linked `legacy_needs_review` profile without rotating its existing password or session version.
+- Leave inactive accounts, non-student roles, inactive roster entries, accounts without a usable NIM, and roster rows already linked to another account untouched for Admin review.
 - Explicitly document that migration continuity is based on an existing CourseRecom account, not an independent UHAMKA SIAKAD/CONNECT verification.
 
 ## 2026-12-07 — Dual onboarding and identity verification
