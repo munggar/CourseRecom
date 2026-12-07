@@ -8,7 +8,7 @@
 
 ## 1. Summary
 
-The audit corrected recommendation eligibility and semester-specific mandatory-course classification; restricted student identity to official roster accounts in production; added login throttling and admin-assisted password recovery; tightened identity lookup, production API exposure, CORS, and HTTP response headers; made course-interest options configurable by Admin; added server-side KRS draft persistence; and standardized UTC timestamps/WIB display.
+The audit corrected recommendation eligibility and semester-specific mandatory-course classification; restricted student identity to official roster accounts in production; removed public student self-registration; added Admin-only roster account creation with a shared initial password and optional password-change suggestion modal; added password recovery using the current or Admin-issued temporary password; tightened identity lookup, production API exposure, CORS, and HTTP response headers; made course-interest options configurable by Admin; added server-side KRS draft persistence; and standardized UTC timestamps/WIB display.
 
 The originally failing four backend scenarios were fixed by correcting eligibility behavior and aligning test catalog fixtures with the supported elective categories. Their assertions were retained. A Playwright browser smoke test was updated for roster-provisioned accounts and the new login flow. A new secure, audited admin password-reset action was added during this follow-up.
 
@@ -17,7 +17,7 @@ The originally failing four backend scenarios were fixed by correcting eligibili
 | Finding | Root cause | Change |
 | --- | --- | --- |
 | BUG-08 recommendations omitted required semester courses | Generic `wajib lulus` prerequisite notes were confused with mandatory-course labels, and semester-specific notes were not consistently scoped. Optional course types and selected specialization matching also needed consistent handling. | Mandatory labels now require an explicit `Wajib` classification or `Wajib Semester N` that matches the target semester. Elective eligibility considers enrichment and the selected `Peminatan ...` category. Mandatory and optional lists remain separate; selection is revalidated server-side. |
-| BUG-02 unverified student registration | The earlier hard block also prevented eligible lanjut studi students from registering, while old imports could replace a pre-existing account's password. | Admin roster import supports `admin_created` regular students and `self_registration` eligibility-only records. Public signup requires exact NIM, normalized full name, program, angkatan and eligibility state from an active roster row. Signup is single-use and creates the mahasiswa role server-side. A matching pre-existing account is linked without changing its password; identity conflicts stop the atomic import. |
+| BUG-02 unverified student registration | The earlier hard block also prevented eligible lanjut studi students from registering, while old imports could replace a pre-existing account's password. | Admin roster import is the only student-account creation path for regular and continuing-study students alike. Public signup is disabled (HTTP 410). New student accounts use the shared initial password `uhamka123`; the login screen suggests changing it with a dismissible modal, but does not force the change. A matching pre-existing account is linked without changing its password; identity conflicts stop the atomic import. Lupa Password accepts the current or Admin-issued temporary password before saving a new password. |
 | BUG-01 unlimited failed login attempts | Login had no attempt throttling. | Added lock-protected IP and IP-plus-identity windows, cooldown, `Retry-After`, configuration, and generic credential errors. |
 | BUG-03 public API docs in production | FastAPI docs routes were always enabled. | `/docs`, `/redoc`, and `/openapi.json` are disabled for `prod`/`production`, while available in development/testing. |
 | BUG-04 missing security headers | No HTTP middleware set browser security headers. | Added CSP, `X-Frame-Options`, `X-Content-Type-Options`, Referrer/Permissions policies, and HTTPS-only production HSTS. |
@@ -42,7 +42,7 @@ The originally failing four backend scenarios were fixed by correcting eligibili
 
 ## 4. Database and deployment changes
 
-Migration `20261207_07` adds registration mode, student type, eligibility, academic status, verification timestamp and registration source to the existing `student_roster_entries` table. Existing rows backfill as regular/Admin-imported; linked records receive their prior registration timestamp as verification time. Configurable program-interest choices continue to use the existing `system_settings` table. The configured environment files include D as passing and document limiter settings and CORS origins.
+Migration `20261207_07` adds roster onboarding metadata. Migration `20261207_08` backfills roster links for structurally complete, active legacy student accounts while preserving their password hashes and token versions; incomplete or conflicting records remain for Admin review. Student self-registration is disabled. Configurable program-interest choices continue to use the existing `system_settings` table. The configured environment files include D as passing and document limiter settings and CORS origins.
 
 The reset credential endpoint is Admin-only, rejects accounts not linked to an active official roster, generates a random temporary password, invalidates previous sessions by incrementing `token_version`, writes an audit event, and sends `Cache-Control: no-store`. Identity verification happens outside the application before the Admin invokes reset; the application does not claim to verify an email address it has not validated.
 
@@ -57,11 +57,11 @@ The reset credential endpoint is Admin-only, rejects accounts not linked to an a
 - Frontend Node unit tests: **3 passed**.
 - Frontend lint: passed with **4 React hook warnings** (3 `set-state-in-effect`, 1 `preserve-manual-memoization`).
 - Frontend production build: passed.
-- Playwright Chromium browser E2E: passed, including both onboarding routes, regular re-import, Admin password reset, and the resulting student sign-ins.
+- Playwright Chromium browser E2E: passed, including Admin roster import, regular re-import, the optional password suggestion modal, Admin password reset, and password recovery using the Admin-issued temporary password.
 - Admin password-reset backend test verifies old password and token fail, temporary password works, response caching is disabled, and an audit record is written.
 - `git diff --check`: passed before staging.
 
-The tests do not bypass assertions, skip failing cases, or weaken academic validation. The new onboarding tests cover eligible self-registration, duplicate signup, unknown NIM, identity mismatch, no-account eligibility import, and safe linking of an identity-matched legacy account without password rotation.
+The tests do not bypass assertions, skip failing cases, or weaken academic validation. Onboarding regression tests cover Admin account creation using the shared initial password, disabled public signup, safe linking of identity-matched legacy accounts, and password recovery using the one-time password generated by Admin.
 
 ## 6. End-to-end coverage
 

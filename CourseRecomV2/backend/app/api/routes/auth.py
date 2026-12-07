@@ -4,18 +4,15 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.config import settings
-from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.deps import AUTH_COOKIE_NAME, authenticate_user, clear_session_cookie, create_access_token, get_current_user, get_db, get_password_hash, set_session_cookie, verify_password
 from app.models import StudentRosterEntry, SystemSetting, User
-from app.schemas import AccountProfileResponse, AccountProfileUpdate, PasswordChange, StudentRegistration, TokenResponse, UserLogin, UserOut
+from app.schemas import AccountProfileResponse, AccountProfileUpdate, PasswordRecovery, TokenResponse, UserLogin, UserOut
 from app.services.audit import write_audit
-from app.services.program_interests import get_program_interest_catalog, normalize_program_name, validate_program_interest
+from app.services.program_interests import get_program_interest_catalog, normalize_program_name
 from app.services.login_rate_limit import check_login_attempt, clear_login_failures, record_login_failure
-from app.services.time_utils import utc_now_naive
-from app.services.validation import get_sks_quota
 
 router = APIRouter()
 
@@ -43,81 +40,71 @@ def get_academic_year(db: Session = Depends(get_db)):
     return _academic_year_context(db)
 
 
-@router.post('/auth/register', status_code=status.HTTP_201_CREATED)
-def register_student(payload: StudentRegistration, request: Request, db: Session = Depends(get_db)):
+@router.post('/auth/register', status_code=status.HTTP_410_GONE)
+def register_student_disabled():
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail='Pendaftaran akun mandiri dinonaktifkan. Hubungi Admin Prodi untuk pembuatan akun.',
+    )
+
+
+@router.post('/auth/password/recover')
+def recover_password(
+    payload: PasswordRecovery,
+    request: Request,
+    http_response: Response,
+    db: Session = Depends(get_db),
+):
     identity = payload.nim.strip()
-    check_login_attempt(request, f'register:{identity}')
-    roster = db.query(StudentRosterEntry).filter(
-        StudentRosterEntry.nim == identity,
-        StudentRosterEntry.is_active.is_(True),
-        StudentRosterEntry.registration_mode == 'self_registration',
-        StudentRosterEntry.student_type == 'continuing_study',
-        StudentRosterEntry.self_registration_eligible.is_(True),
-        StudentRosterEntry.academic_status == 'eligible',
-        StudentRosterEntry.registered_user_id.is_(None),
-    ).with_for_update().first()
-    reject = HTTPException(status_code=400, detail='Data tidak dapat diverifikasi. Periksa kembali identitas atau hubungi Admin Prodi.')
-    if not roster or db.query(User.id).filter(User.nim == identity).first():
-        record_login_failure(request, f'register:{identity}')
-        raise reject
+    rate_limit_identity = f'password-recovery:{identity.casefold()}'
+    check_login_attempt(request, rate_limit_identity)
 
-    norm = lambda value: ' '.join((value or '').strip().casefold().split())
-    from app.services.program_interests import normalize_program_name
-    submitted_program = normalize_program_name(payload.program_study)
-    submitted_name = norm(payload.full_name)
-    if (submitted_name != norm(roster.full_name)
-            or submitted_program != normalize_program_name(roster.program_study)
-            or payload.angkatan.strip() != roster.angkatan):
-        record_login_failure(request, f'register:{identity}')
-        raise reject
+    matching_users = db.query(User).filter(
+        or_(
+            User.nim == identity,
+            func.lower(User.username) == identity.casefold(),
+        ),
+        User.is_active.is_(True),
+    ).limit(2).all()
+    user = matching_users[0] if len(matching_users) == 1 else None
+    valid_user = user is not None
+    if valid_user and user.role == 'mahasiswa':
+        valid_user = db.query(StudentRosterEntry.id).filter(
+            StudentRosterEntry.nim == user.nim,
+            StudentRosterEntry.is_active.is_(True),
+            StudentRosterEntry.registered_user_id == user.id,
+        ).first() is not None
 
-    try:
-        validated_program, interest = validate_program_interest(
-            roster.program_study, payload.interests, get_program_interest_catalog(db)
+    password_matches = False
+    if valid_user:
+        try:
+            password_matches = verify_password(payload.current_password, user.password_hash)
+        except (ValueError, TypeError):
+            password_matches = False
+
+    if not valid_user or not password_matches:
+        record_login_failure(request, rate_limit_identity)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail='NIM/ID akun atau password lama tidak cocok, atau akun belum terverifikasi.',
         )
-        user = User(
-            nim=roster.nim,
-            full_name=roster.full_name,
-            username=roster.nim,
-            program_study=roster.program_study,
-            angkatan=roster.angkatan,
-            role='mahasiswa',
-            password_hash=get_password_hash(payload.password),
-            semester=1,
-            sks_lulus=0,
-            sks_sisa=settings.total_curriculum_sks,
-            kuota_sks=get_sks_quota(None, db),
-            interests=interest,
-            is_active=True,
-        )
-        if validated_program != roster.program_study:
-            raise reject
-        db.add(user)
-        db.flush()
-        roster.registered_user_id = user.id
-        registration_time = utc_now_naive()
-        roster.registered_at = registration_time
-        roster.self_registration_eligible = False
-        roster.academic_status = 'enrolled'
-        roster.registration_source = 'self_registration'
-        roster.verified_at = registration_time
-        write_audit(db, user, 'student_self_registered', 'student_roster', roster.id, None, {'registration_source': 'self_registration'})
-        db.commit()
-        clear_login_failures(request, f'register:{identity}')
-        return {'message': 'Pendaftaran berhasil. Silakan masuk menggunakan NIM dan password Anda.'}
-    except HTTPException:
-        db.rollback()
-        raise
-    except IntegrityError as exc:
-        db.rollback()
-        record_login_failure(request, f'register:{identity}')
-        raise reject from exc
-    except ValueError as exc:
-        db.rollback()
-        record_login_failure(request, f'register:{identity}')
-        raise reject from exc
 
-
+    user.password_hash = get_password_hash(payload.new_password)
+    user.token_version += 1
+    write_audit(
+        db,
+        user,
+        'password_recovered',
+        'user',
+        user.id,
+        {'token_version': user.token_version - 1},
+        {'token_version': user.token_version},
+    )
+    db.commit()
+    clear_login_failures(request, rate_limit_identity)
+    http_response.headers['Cache-Control'] = 'no-store, private'
+    http_response.headers['Pragma'] = 'no-cache'
+    return {'message': 'Password berhasil diperbarui. Silakan masuk kembali.'}
 
 
 @router.post('/auth/login', response_model=TokenResponse)
@@ -140,6 +127,10 @@ def login(payload: UserLogin, request: Request, http_response: Response, db: Ses
     return {
         'access_token': None if cookie_mode else token,
         'token_type': 'cookie' if cookie_mode else 'bearer',
+        'password_change_recommended': (
+            user.role == 'mahasiswa'
+            and verify_password(settings.student_default_password, user.password_hash)
+        ),
     }
 
 

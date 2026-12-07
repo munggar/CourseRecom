@@ -203,8 +203,8 @@ function App() {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
   const [authMode, setAuthMode] = useState('login');
-  const [registrationDraft, setRegistrationDraft] = useState({ nim: '', full_name: '', program_study: 'Sistem dan Teknologi Informasi', interests: 'Kecerdasan Bisnis', angkatan: '', password: '' });
-  const [studentRosterMode, setStudentRosterMode] = useState('admin_created');
+  const [recoveryDraft, setRecoveryDraft] = useState({ nim: '', current_password: '', new_password: '', confirmation: '' });
+  const [showPasswordSuggestion, setShowPasswordSuggestion] = useState(false);
   const [profile, setProfile] = useState(null);
   const [programInterestCatalog, setProgramInterestCatalog] = useState(PROGRAM_INTERESTS);
   const [recommendationResult, setRecommendationResult] = useState(EMPTY_RECOMMENDATIONS);
@@ -799,7 +799,7 @@ function App() {
     setLoading(true);
     setLoginError('');
     try {
-      await apiRequest('/auth/login', {
+      const authResult = await apiRequest('/auth/login', {
         method: 'POST',
         headers: { 'X-Auth-Mode': 'cookie' },
         body: JSON.stringify({
@@ -810,6 +810,7 @@ function App() {
 
       const me = await apiRequest('/auth/me');
       setUser(me);
+      setShowPasswordSuggestion(authResult?.password_change_recommended === true);
       setProfile(null);
       setRecommendationResult(EMPTY_RECOMMENDATIONS);
       setAcademicHistory([]);
@@ -819,6 +820,7 @@ function App() {
       setKhsPreview(null);
       setView('dashboard');
     } catch (error) {
+      setShowPasswordSuggestion(false);
       localStorage.removeItem('courseRecomToken');
       setLoginError(error.message || 'NIM atau password tidak valid.');
     } finally {
@@ -826,18 +828,34 @@ function App() {
     }
   };
 
-  const registerEligibleStudent = async (event) => {
+  const recoverPassword = async (event) => {
     event.preventDefault();
+    const nim = recoveryDraft.nim.trim();
+    if (!nim) {
+      setLoginError('Masukkan NIM atau ID akun.');
+      return;
+    }
+    if (recoveryDraft.new_password !== recoveryDraft.confirmation) {
+      setLoginError('Konfirmasi password baru tidak sama.');
+      return;
+    }
     setLoading(true);
     setLoginError('');
     try {
-      await apiRequest('/auth/register', { method: 'POST', body: JSON.stringify(registrationDraft) });
+      await apiRequest('/auth/password/recover', {
+        method: 'POST',
+        body: JSON.stringify({
+          nim,
+          current_password: recoveryDraft.current_password,
+          new_password: recoveryDraft.new_password,
+        }),
+      });
+      setForm({ username: nim, password: '' });
+      setRecoveryDraft({ nim: '', current_password: '', new_password: '', confirmation: '' });
       setAuthMode('login');
-      setForm({ username: registrationDraft.nim, password: '' });
-      setLoginError('Pendaftaran terverifikasi. Silakan masuk dengan NIM dan password baru.');
-      setRegistrationDraft((value) => ({ ...value, password: '' }));
+      pushToast('Password berhasil diperbarui. Silakan masuk dengan password baru.', 'success');
     } catch (error) {
-      setLoginError(error.message || 'Pendaftaran gagal diverifikasi.');
+      setLoginError(error.message || 'Pemulihan password gagal. Periksa password lama atau sementara dari Admin.');
     } finally {
       setLoading(false);
     }
@@ -952,9 +970,7 @@ function App() {
       return;
     }
     if (!window.confirm(
-      studentRosterMode === 'admin_created'
-        ? 'Impor ini membuat akun mahasiswa reguler. Password awal tersedia satu kali untuk Admin. Akun lama yang belum tertaut tidak akan diambil alih.'
-        : 'Impor ini hanya menambahkan kelayakan daftar mandiri mahasiswa lanjut studi; akun belum dibuat.',
+      'Impor ini membuat akun mahasiswa. Semua akun baru menggunakan password awal uhamka123. Akun lama yang cocok akan ditautkan tanpa mengubah password.',
     )) return;
 
     setStudentRosterBusy(true);
@@ -963,7 +979,6 @@ function App() {
     try {
       const body = new FormData();
       body.append('file', studentRosterFile);
-      body.append('registration_mode', studentRosterMode);
       const result = await apiRequest('/admin/student-roster/import', {
         method: 'POST',
         body,
@@ -975,8 +990,7 @@ function App() {
       setStudentCredentials(Array.isArray(result.credentials) ? result.credentials : []);
       pushToast(
         'Impor selesai: ' + result.imported + ' data, ' + (result.created_accounts || 0)
-          + ' akun baru dibuat, ' + (result.self_registration_eligible || 0)
-          + ' kelayakan daftar mandiri, ' + (result.already_registered || 0)
+          + ' akun baru dibuat, ' + (result.already_registered || 0)
           + ' akun sudah tersedia. ' + (result.waiting || 0) + ' belum memiliki akun.',
         'success',
       );
@@ -1000,6 +1014,7 @@ function App() {
     localStorage.removeItem('courseRecomDraft');
     setDraftCourses([]);
     setUser(null);
+    setShowPasswordSuggestion(false);
     setProfile(null);
     setRecommendationResult(EMPTY_RECOMMENDATIONS);
     setAcademicHistory([]);
@@ -2537,11 +2552,10 @@ function App() {
           </section>
           <section style={{ marginTop: 26 }}>
             <h3>1. Impor Excel / CSV mahasiswa</h3>
-            <p className="muted">Kolom wajib: NIM, Nama Lengkap, Program Studi, dan Angkatan. Gunakan mode reguler untuk membuat akun Admin, atau mode lanjut studi untuk mengimpor kelayakan tanpa membuat akun.</p>
+            <p className="muted">Kolom wajib: NIM, Nama Lengkap, Program Studi, dan Angkatan. Semua akun mahasiswa dibuat oleh Admin melalui roster resmi, termasuk mahasiswa lanjut studi. Password awal untuk semua akun baru adalah <strong>uhamka123</strong>; mahasiswa dianjurkan menggantinya setelah login.</p>
             <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
               <button className="btn outline" type="button" disabled={studentRosterBusy} onClick={downloadStudentRosterTemplate}>Unduh template Excel</button>
               <form className="form-grid" onSubmit={importStudentRoster} style={{ flex: '1 1 320px', minWidth: 260 }}>
-                <label><span className="muted">Jalur onboarding roster</span><select value={studentRosterMode} onChange={(event) => setStudentRosterMode(event.target.value)}><option value="admin_created">Mahasiswa reguler — Admin membuat akun</option><option value="self_registration">Lanjut studi — izinkan daftar mandiri</option></select></label>
                 <label>
                   <span className="muted">File roster (.xlsx atau .csv, maksimal 2 MB)</span>
                   <input
@@ -2553,7 +2567,7 @@ function App() {
                   />
                 </label>
                 <button className="btn primary" type="submit" disabled={studentRosterBusy || !studentRosterFile}>
-                  {studentRosterBusy ? 'Memproses...' : studentRosterMode === 'admin_created' ? 'Validasi & buat akun' : 'Validasi & impor kelayakan'}
+                  {studentRosterBusy ? 'Memproses...' : 'Validasi & buat akun'}
                 </button>
               </form>
             </div>
@@ -2561,7 +2575,7 @@ function App() {
           {studentCredentials.length > 0 && (
             <section className="notice" style={{ marginTop: 24 }}>
               <h3>2. Kredensial akun awal siap diunduh</h3>
-              <p>{studentCredentials.length} password awal siap diunduh. File berisi NIM, username, dan password sementara acak. Password tidak disimpan sebagai teks biasa pada server dan tidak dapat ditampilkan kembali setelah halaman ini ditutup atau Admin keluar.</p>
+              <p>{studentCredentials.length} password awal siap diunduh. File berisi NIM, username, dan password awal bersama uhamka123. Password tidak disimpan sebagai teks biasa pada server dan tidak dapat ditampilkan kembali setelah halaman ini ditutup atau Admin keluar.</p>
               <button className="btn primary" type="button" onClick={downloadStudentCredentials}>
                 Unduh {studentCredentials.length} kredensial akun mahasiswa
               </button>
@@ -4159,9 +4173,6 @@ function App() {
     : user?.role === 'dosen' ? 'Dashboard Dosen PA' : 'Dashboard Admin Prodi';
 
   if (!user) {
-    const registrationPrograms = Object.keys(programInterestCatalog);
-    const selectedProgram = canonicalProgramName(registrationDraft.program_study);
-    const registrationInterests = programInterestCatalog[selectedProgram]?.options || [];
     return (
       <div className="app-shell" style={{ padding: '40px 24px' }}>
         <div className="toast-viewport" aria-live="polite">
@@ -4185,20 +4196,31 @@ function App() {
             <p>Analisis kemiripan riwayat akademik, minat, nilai prasyarat, dan kurikulum untuk membantu menemukan rekomendasi mata kuliah yang lebih relevan.</p>
             <div className="login-ml-tags"><span>Riwayat akademik</span><span>Minat mahasiswa</span><span>Rekomendasi mata kuliah</span></div>
           </div>
-            {authMode === 'register' ? (
-              <form className="form-grid" onSubmit={registerEligibleStudent}>
-                <p className="muted">Pendaftaran ini hanya untuk mahasiswa lanjut studi yang datanya telah diimpor dan diverifikasi Admin Prodi.</p>
-                <label><span className="muted">NIM resmi</span><input required value={registrationDraft.nim} onChange={(event) => setRegistrationDraft({ ...registrationDraft, nim: event.target.value })} /></label>
-                <label><span className="muted">Nama lengkap sesuai roster</span><input required value={registrationDraft.full_name} onChange={(event) => setRegistrationDraft({ ...registrationDraft, full_name: event.target.value })} /></label>
-                <label><span className="muted">Program studi</span><select value={selectedProgram} onChange={(event) => setRegistrationDraft({ ...registrationDraft, program_study: event.target.value, interests: programInterestCatalog[event.target.value]?.options?.[0] || '' })}>{registrationPrograms.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
-                <label><span className="muted">Bidang minat</span><select value={registrationDraft.interests} onChange={(event) => setRegistrationDraft({ ...registrationDraft, interests: event.target.value })}>{registrationInterests.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-                <label><span className="muted">Angkatan</span><input required inputMode="numeric" maxLength={4} value={registrationDraft.angkatan} onChange={(event) => setRegistrationDraft({ ...registrationDraft, angkatan: event.target.value })} /></label>
-                <label><span className="muted">Buat password (minimal 8 karakter)</span><input required type="password" autoComplete="new-password" minLength={8} value={registrationDraft.password} onChange={(event) => setRegistrationDraft({ ...registrationDraft, password: event.target.value })} /></label>
-                <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Memverifikasi...' : 'Verifikasi & daftar'}</button>
-                <button className="btn outline" type="button" onClick={() => { setAuthMode('login'); setLoginError(''); }}>Kembali ke login</button>
-              </form>
-            ) : (
-              <>
+          {authMode === 'forgot' ? (
+            <form className="form-grid" onSubmit={recoverPassword}>
+              <h3>Reset password akun</h3>
+              <p className="muted">Masukkan NIM/ID akun dan password lama. Jika lupa password, hubungi Admin Prodi untuk meminta reset. Admin akan memberikan password sementara yang dapat dimasukkan pada kolom password lama ini.</p>
+              <label>
+                <span className="muted">NIM / Username</span>
+                <input required autoComplete="username" value={recoveryDraft.nim} onChange={(event) => setRecoveryDraft({ ...recoveryDraft, nim: event.target.value })} />
+              </label>
+              <label>
+                <span className="muted">Password lama / sementara dari Admin</span>
+                <input required type="password" autoComplete="current-password" value={recoveryDraft.current_password} onChange={(event) => setRecoveryDraft({ ...recoveryDraft, current_password: event.target.value })} />
+              </label>
+              <label>
+                <span className="muted">Password baru (minimal 8 karakter)</span>
+                <input required type="password" autoComplete="new-password" minLength={8} maxLength={72} value={recoveryDraft.new_password} onChange={(event) => setRecoveryDraft({ ...recoveryDraft, new_password: event.target.value })} />
+              </label>
+              <label>
+                <span className="muted">Konfirmasi password baru</span>
+                <input required type="password" autoComplete="new-password" minLength={8} maxLength={72} value={recoveryDraft.confirmation} onChange={(event) => setRecoveryDraft({ ...recoveryDraft, confirmation: event.target.value })} />
+              </label>
+              <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Menyimpan...' : 'Simpan Password Baru'}</button>
+              <button className="btn outline" type="button" onClick={() => { setAuthMode('login'); setLoginError(''); }}>Kembali ke login</button>
+            </form>
+          ) : (
+            <>
               <form className="form-grid" onSubmit={login}>
                 <label>
                   <span className="muted">NIM atau Username</span>
@@ -4217,10 +4239,10 @@ function App() {
                   {loading ? 'Memproses...' : 'Masuk'}
                 </button>
               </form>
-              <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi. Lupa password? Hubungi Admin Prodi untuk verifikasi identitas dan reset password melalui panel Admin.</p>
-              <button className="btn outline" type="button" onClick={() => { setAuthMode('register'); setLoginError(''); }}>Daftar mahasiswa lanjut studi</button>
+              <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi. Password awal akun baru adalah <strong>uhamka123</strong>. Jika ingin mengganti password, gunakan menu Lupa Password. Jika lupa password dan password awal sudah tidak berlaku, minta password sementara kepada Admin Prodi.</p>
+              <button className="btn outline" type="button" onClick={() => { setRecoveryDraft((previous) => ({ ...previous, nim: form.username.trim() })); setAuthMode('forgot'); setLoginError(''); }}>Lupa Password</button>
             </>
-            )}
+          )}
           {!IS_PRODUCTION_ENVIRONMENT && (
             <div className="login-demo">
               <Info size={18} aria-hidden="true" />
@@ -4265,6 +4287,20 @@ function App() {
         </aside>
         <main className="content">{pageContent}</main>
       </div>
+      {showPasswordSuggestion && user?.role === 'mahasiswa' && (
+        <div className="password-suggestion-overlay" role="presentation">
+          <section className="password-suggestion-modal" role="dialog" aria-modal="true" aria-labelledby="password-suggestion-title">
+            <div className="password-suggestion-icon"><ShieldCheck size={24} /></div>
+            <span className="guide-eyebrow">SARAN KEAMANAN AKUN</span>
+            <h2 id="password-suggestion-title">Amankan akun Anda</h2>
+            <p>Password akun Anda masih menggunakan password awal bersama <strong>uhamka123</strong>. Untuk menjaga keamanan akun, disarankan menggantinya dengan password pribadi yang tidak digunakan di layanan lain.</p>
+            <div className="password-suggestion-actions">
+              <button className="btn outline" type="button" onClick={() => setShowPasswordSuggestion(false)}>Nanti</button>
+              <button className="btn primary" type="button" onClick={() => { setShowPasswordSuggestion(false); navigateTo('profil'); }}>Ganti Sekarang</button>
+            </div>
+          </section>
+        </div>
+      )}
       <footer style={{ textAlign: 'center', padding: '18px 20px 30px', color: '#64748b' }}>CourseRecom | Kelompok 2</footer>
       {mobileMenuOpen && (
         <div className="mobile-menu-backdrop" onClick={() => setMobileMenuOpen(false)}>

@@ -21,8 +21,10 @@ def _create_legacy_database(database_url, *, orphan=False):
             'CREATE TABLE users ('
             'id INTEGER PRIMARY KEY, nim VARCHAR(20) NOT NULL UNIQUE, '
             'full_name VARCHAR(120) NOT NULL, role VARCHAR(20) NOT NULL, '
-            'email VARCHAR(120), password_hash VARCHAR(255) NOT NULL, '
-            'is_active BOOLEAN, semester INTEGER, ipk FLOAT, sks_lulus INTEGER, '
+            'email VARCHAR(120), username VARCHAR(120), '
+            'program_study VARCHAR(120), angkatan VARCHAR(20), '
+            'password_hash VARCHAR(255) NOT NULL, is_active BOOLEAN, '
+            'semester INTEGER, ipk FLOAT, sks_lulus INTEGER, '
             'sks_sisa INTEGER, kuota_sks INTEGER, interests VARCHAR(255))'
         ))
         connection.execute(text(
@@ -45,8 +47,32 @@ def _create_legacy_database(database_url, *, orphan=False):
             'created_at DATETIME NOT NULL)'
         ))
         connection.execute(text(
-            "INSERT INTO users (id, nim, full_name, role, password_hash) "
-            "VALUES (1, 'LEGACY1', 'Legacy Student', 'mahasiswa', 'hash')"
+            "INSERT INTO users "
+            "(id, nim, full_name, role, username, program_study, angkatan, "
+            "password_hash, is_active) VALUES "
+            "(1, 'LEGACY1', 'Legacy Student', 'mahasiswa', 'LEGACY1', "
+            "'Sistem dan Teknologi Informasi', '2022', 'legacy-password-hash', 1)"
+        ))
+        connection.execute(text(
+            "INSERT INTO users "
+            "(id, nim, full_name, role, username, program_study, angkatan, "
+            "password_hash, is_active) VALUES "
+            "(2, 'LEGACY2', 'Incomplete Legacy Student', 'mahasiswa', 'LEGACY2', "
+            "NULL, '2022', 'incomplete-password-hash', 1)"
+        ))
+        connection.execute(text(
+            "INSERT INTO users "
+            "(id, nim, full_name, role, username, program_study, angkatan, "
+            "password_hash, is_active) VALUES "
+            "(3, 'LEGACY3', 'Inactive Legacy Student', 'mahasiswa', 'LEGACY3', "
+            "'Sistem dan Teknologi Informasi', '2022', 'inactive-password-hash', 0)"
+        ))
+        connection.execute(text(
+            "INSERT INTO users "
+            "(id, nim, full_name, role, username, program_study, angkatan, "
+            "password_hash, is_active) VALUES "
+            "(4, 'LEGACYDOSEN', 'Legacy Lecturer', 'dosen', 'LEGACYDOSEN', "
+            "'Sistem dan Teknologi Informasi', '2022', 'lecturer-password-hash', 1)"
         ))
         connection.execute(text(
             "INSERT INTO courses (id, code, name, sks, semester, category) "
@@ -120,7 +146,7 @@ def test_fresh_migration_is_repeatable_and_creates_constraints(tmp_path):
     engine.dispose()
 
 
-def test_legacy_migration_preserves_academic_history_and_adds_columns(tmp_path):
+def test_legacy_migration_preserves_academic_history_and_backfills_access_roster(tmp_path):
     database_url = f"sqlite:///{(tmp_path / 'legacy.sqlite').as_posix()}"
     _create_legacy_database(database_url)
     _upgrade(database_url)
@@ -136,6 +162,46 @@ def test_legacy_migration_preserves_academic_history_and_adds_columns(tmp_path):
         assert connection.execute(text(
             'SELECT filename FROM khs_documents WHERE id = 1'
         )).scalar_one() == 'legacy.pdf'
+
+        legacy_roster = connection.execute(text(
+            "SELECT nim, registered_user_id, registration_mode, student_type, "
+            "self_registration_eligible, academic_status, verified_at, "
+            "registration_source, registered_at "
+            "FROM student_roster_entries WHERE nim = 'LEGACY1'"
+        )).one()
+        assert legacy_roster.nim == 'LEGACY1'
+        assert legacy_roster.registered_user_id == 1
+        assert legacy_roster.registration_mode == 'legacy_migration'
+        assert legacy_roster.student_type == 'legacy_existing'
+        assert legacy_roster.self_registration_eligible in (False, 0)
+        assert legacy_roster.academic_status == 'legacy_migrated'
+        assert legacy_roster.verified_at is None
+        assert legacy_roster.registration_source == 'legacy_migration'
+        assert legacy_roster.registered_at is not None
+
+        incomplete_roster = connection.execute(text(
+            "SELECT nim, registered_user_id, registration_mode, academic_status, "
+            "program_study, angkatan FROM student_roster_entries WHERE nim = 'LEGACY2'"
+        )).one()
+        assert incomplete_roster.nim == 'LEGACY2'
+        assert incomplete_roster.registered_user_id == 2
+        assert incomplete_roster.registration_mode == 'legacy_migration'
+        assert incomplete_roster.academic_status == 'legacy_needs_review'
+        assert incomplete_roster.program_study == 'Belum diverifikasi'
+        assert incomplete_roster.angkatan == '2022'
+
+        assert connection.execute(text(
+            "SELECT COUNT(*) FROM student_roster_entries "
+            "WHERE nim IN ('LEGACY3', 'LEGACYDOSEN')"
+        )).scalar_one() == 0
+        # Existing credentials and session versions are not part of the backfill.
+        assert connection.execute(text(
+            "SELECT password_hash FROM users WHERE id = 1"
+        )).scalar_one() == 'legacy-password-hash'
+        assert connection.execute(text(
+            "SELECT password_hash FROM users WHERE id = 2"
+        )).scalar_one() == 'incomplete-password-hash'
+
     assert {'semester', 'grade_point', 'is_passed'} <= {
         column['name'] for column in inspect(engine).get_columns('student_records')
     }
