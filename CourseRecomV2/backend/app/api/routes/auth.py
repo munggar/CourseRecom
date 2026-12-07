@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.config import settings
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.deps import AUTH_COOKIE_NAME, authenticate_user, clear_session_cookie, create_access_token, get_current_user, get_db, get_password_hash, set_session_cookie, verify_password
@@ -59,10 +59,14 @@ def recover_password(
     rate_limit_identity = f'password-recovery:{identity.casefold()}'
     check_login_attempt(request, rate_limit_identity)
 
-    user = db.query(User).filter(
-        User.nim == identity,
+    matching_users = db.query(User).filter(
+        or_(
+            User.nim == identity,
+            func.lower(User.username) == identity.casefold(),
+        ),
         User.is_active.is_(True),
-    ).first()
+    ).limit(2).all()
+    user = matching_users[0] if len(matching_users) == 1 else None
     valid_user = user is not None
     if valid_user and user.role == 'mahasiswa':
         valid_user = db.query(StudentRosterEntry.id).filter(
