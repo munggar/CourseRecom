@@ -190,7 +190,6 @@ def run_browser_smoke() -> None:
                     page.get_by_role('button', name='Impor & Akun Mahasiswa').click()
                     page.get_by_role('heading', name='Impor Data & Pembuatan Akun').wait_for(state='visible', timeout=15000)
 
-                    page.reload(wait_until='domcontentloaded')
                     page.locator('.topbar-label').wait_for(state='visible', timeout=20000)
                     student_row = page.locator('tr').filter(has_text=student_nim)
                     student_row.get_by_role('button', name='Reset password').wait_for(state='visible', timeout=15000)
@@ -206,7 +205,7 @@ def run_browser_smoke() -> None:
                     assert not any(cookie['name'] == 'course_recom_session' for cookie in context.cookies())
                     assert page.get_by_role('button', name='Daftar mahasiswa lanjut studi').count() == 0
                     page.get_by_role('button', name='Lupa Password').click()
-                    page.get_by_label('NIM / ID akun').fill(student_nim)
+                    page.get_by_label('NIM / Username').fill(student_nim)
                     page.get_by_label('Password lama / sementara dari Admin').fill(temporary_password)
                     student_new_password = 'student-browser-password-2026'
                     page.get_by_label('Password baru (minimal 8 karakter)').fill(student_new_password)
