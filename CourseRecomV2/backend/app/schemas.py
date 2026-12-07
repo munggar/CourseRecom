@@ -11,7 +11,7 @@ class UserLogin(BaseModel):
 
 
 class PasswordRecovery(BaseModel):
-    nim: str = Field(min_length=2, max_length=20)
+    nim: str = Field(min_length=2, max_length=120)
     current_password: str = Field(min_length=1, max_length=72)
     new_password: str = Field(min_length=8, max_length=72)
 
