@@ -4201,7 +4201,7 @@ function App() {
               <h3>Reset password akun</h3>
               <p className="muted">Masukkan NIM/ID akun dan password lama. Jika lupa password, hubungi Admin Prodi untuk meminta reset. Admin akan memberikan password sementara yang dapat dimasukkan pada kolom password lama ini.</p>
               <label>
-                <span className="muted">NIM / ID akun</span>
+                <span className="muted">NIM / Username</span>
                 <input required autoComplete="username" value={recoveryDraft.nim} onChange={(event) => setRecoveryDraft({ ...recoveryDraft, nim: event.target.value })} />
               </label>
               <label>
