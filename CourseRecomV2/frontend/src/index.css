@@ -2867,3 +2867,48 @@ footer {
     width: 100%;
   }
 }
+
+
+.password-suggestion-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2250;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgb(11 25 34 / 68%);
+  backdrop-filter: blur(3px);
+}
+.password-suggestion-modal {
+  width: min(500px, 100%);
+  padding: 28px;
+  color: #173042;
+  background: #fff;
+  border: 1px solid #d5e0e5;
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 26%);
+}
+.password-suggestion-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 16px;
+  color: #155e75;
+  background: #e6f4f6;
+  border-radius: 14px;
+}
+.password-suggestion-modal h2 { margin: 7px 0 10px; line-height: 1.2; }
+.password-suggestion-modal p { margin: 0; color: #526675; line-height: 1.65; }
+.password-suggestion-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+@media (max-width: 560px) {
+  .password-suggestion-modal { padding: 22px; }
+  .password-suggestion-actions { flex-direction: column-reverse; }
+  .password-suggestion-actions .btn { width: 100%; }
+}
