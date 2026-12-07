@@ -13,6 +13,8 @@ Final local results for the current implementation:
 - Playwright Chromium E2E: **passed** for Admin regular import, re-import without credential rotation, eligibility-only import, lanjut studi registration/login, password reset, and student dashboard/KHS entry.
 - Submission ZIP builder: **passed**, 130 files packaged; validation found no `.vscode`, database, actual environment secrets, or `DATA MK UNTUK-ADMIN COURSE RECOM.xlsx` entries.
 - Python compile check: **passed**.
+- Push: branch commit was confirmed on `origin/fix/dual-onboarding-security-and-qa`.
+- GitHub Actions: no run exists for this feature branch. The workflow runs on PRs targeting `main` and pushes to `main`; no PR was opened because `gh auth status` returned HTTP 401 for the configured account.
 
 The onboarding regression tests cover:
 
@@ -20,7 +22,7 @@ The onboarding regression tests cover:
 - Eligibility-only import with no account creation.
 - Successful no-invitation self-registration and login.
 - Duplicate registration, unknown NIM and mismatched name rejection.
-- No automatic credential takeover for an unlinked legacy account.
+- Identity-matched legacy account linking without password rotation; mismatches stop the import.
 
 The existing Python suite also covers the recommendation, KHS, KRS/KPRS, account security, timestamp and authorization regressions documented in the improvement report.
 
