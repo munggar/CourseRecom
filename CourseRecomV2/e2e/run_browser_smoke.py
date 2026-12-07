@@ -187,10 +187,7 @@ def run_browser_smoke() -> None:
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
                     login(page, 'admin')
-                    page.get_by_role('button', name='Impor & Akun Mahasiswa').click()
-                    page.get_by_role('heading', name='Impor Data & Pembuatan Akun').wait_for(state='visible', timeout=15000)
-
-                    page.locator('.topbar-label').wait_for(state='visible', timeout=20000)
+                    page.get_by_role('heading', name='Data Mahasiswa').wait_for(state='visible', timeout=15000)
                     student_row = page.locator('tr').filter(has_text=student_nim)
                     student_row.get_by_role('button', name='Reset password').wait_for(state='visible', timeout=15000)
                     page.once('dialog', lambda dialog: dialog.accept())
