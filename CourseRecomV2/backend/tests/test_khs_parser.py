@@ -179,6 +179,14 @@ def test_generic_parser_accepts_numeric_course_code_layout():
     }
 
 
+def test_generic_parser_keeps_leading_zeroes_in_pipe_delimited_numeric_codes():
+    course = khs_parser._parse_course_line('1 | 03045018 | Algo. dan Dasar Pemrograman | 2 | A')
+
+    assert course['code'] == '03045018'
+    assert course['sks'] == 2
+    assert course['grade'] == 'A'
+
+
 def test_parser_keeps_different_course_codes_across_semesters():
     text = """
     KHS Semester 1

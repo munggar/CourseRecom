@@ -38,8 +38,8 @@ from app.services.official_krs import (
     verify_token,
 )
 from app.services.audit import write_audit
-from app.services.time_utils import utc_now_naive, WIB
-from app.services.program_interests import normalize_program_name, validate_program_interest
+from app.services.time_utils import utc_now_naive, utc_isoformat, WIB
+from app.services.program_interests import get_program_interest_catalog, normalize_program_name, validate_program_interest
 
 router = APIRouter()
 MAX_KHS_BYTES = 20 * 1024 * 1024
@@ -140,7 +140,7 @@ def _serialize_document(document: KhsDocument) -> dict:
         'id': document.id,
         'filename': document.filename,
         'status': document.status,
-        'created_at': document.created_at.isoformat(),
+        'created_at': utc_isoformat(document.created_at),
         **data,
     }
 
@@ -656,6 +656,7 @@ def update_profile(
         program_study, interests = validate_program_interest(
             current_user.program_study or '',
             payload.interests,
+            get_program_interest_catalog(db),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -692,8 +693,8 @@ def _serialize_study_plan(plan: StudyPlan) -> dict:
         'courses': courses,
         'status': plan.status,
         'advisor_note': plan.advisor_note,
-        'created_at': plan.created_at.isoformat(),
-        'updated_at': plan.updated_at.isoformat(),
+        'created_at': utc_isoformat(plan.created_at),
+        'updated_at': utc_isoformat(plan.updated_at),
     }
 
 
@@ -725,7 +726,7 @@ def list_my_study_plans(
             {
                 'course_code': feedback.course_code,
                 'reason': feedback.reason,
-                'reviewed_at': feedback.created_at.isoformat(),
+                'reviewed_at': utc_isoformat(feedback.created_at),
             }
             for feedback in db.query(AdvisorCourseFeedback)
             .filter(
@@ -737,6 +738,69 @@ def list_my_study_plans(
         ]
         serialized.append(item)
     return serialized
+
+
+@router.put('/mahasiswa/rencana-studi/draft')
+def save_study_plan_draft(
+    payload: StudyPlanSubmit,
+    current_user: User = Depends(require_roles('mahasiswa')),
+    db: Session = Depends(get_db),
+):
+    result = build_recommendation_result(db, current_user)
+    if result['status'] != 'ready':
+        raise HTTPException(status_code=409, detail=result['message'])
+    semester = result['target_semester']
+    if db.query(StudyPlan).filter(
+        StudyPlan.student_id == current_user.id,
+        StudyPlan.semester == semester,
+        StudyPlan.status.in_(['pending', 'approved']),
+    ).first():
+        raise HTTPException(status_code=409, detail='KRS yang sudah diajukan atau disetujui tidak dapat disimpan sebagai draft.')
+    try:
+        courses = validate_course_selection(
+            db,
+            current_user,
+            payload.course_codes,
+            semester,
+            payload.class_selections,
+            allow_missing_classes=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    now = utc_now_naive()
+    plan = db.query(StudyPlan).filter(
+        StudyPlan.student_id == current_user.id,
+        StudyPlan.semester == semester,
+        StudyPlan.status == 'draft',
+    ).order_by(StudyPlan.updated_at.desc()).first()
+    previous = json.loads(plan.courses_json) if plan else None
+    if plan:
+        plan.courses_json = json.dumps(courses, ensure_ascii=False)
+        plan.updated_at = now
+    else:
+        plan = StudyPlan(
+            student_id=current_user.id,
+            semester=semester,
+            courses_json=json.dumps(courses, ensure_ascii=False),
+            status='draft',
+            advisor_note='',
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(plan)
+    db.flush()
+    write_audit(
+        db,
+        current_user,
+        'study_plan_draft_saved',
+        'study_plan',
+        plan.id,
+        previous,
+        {'status': 'draft', 'semester': semester, 'course_codes': [item['code'] for item in courses]},
+    )
+    db.commit()
+    db.refresh(plan)
+    return _serialize_study_plan(plan)
 
 
 @router.get('/mahasiswa/rencana-studi/{plan_id}')
@@ -751,7 +815,7 @@ def get_my_study_plan(
         {
             'course_code': feedback.course_code,
             'reason': feedback.reason,
-            'reviewed_at': feedback.created_at.isoformat(),
+            'reviewed_at': utc_isoformat(feedback.created_at),
         }
         for feedback in db.query(AdvisorCourseFeedback)
         .filter(
@@ -898,8 +962,8 @@ def list_kprs(current_user: User = Depends(require_roles('mahasiswa')), db: Sess
         'reason': item.reason,
         'status': item.status,
         'reviewer_note': item.reviewer_note,
-        'created_at': item.created_at.isoformat(),
-        'updated_at': item.updated_at.isoformat(),
+        'created_at': utc_isoformat(item.created_at),
+        'updated_at': utc_isoformat(item.updated_at),
     } for item in db.query(KprsRequest).filter(KprsRequest.student_id == current_user.id).order_by(KprsRequest.created_at.desc()).all()]
 
 
@@ -1077,7 +1141,7 @@ async def upload_krs_document(
         'filename': document.filename,
         'size': document.size,
         'sha256': document.sha256,
-        'created_at': document.created_at.isoformat(),
+        'created_at': utc_isoformat(document.created_at),
     }
 
 
@@ -1400,7 +1464,7 @@ def verify_official_krs(token: str, request: Request, db: Session = Depends(get_
             'plan_id': plan.id,
             'status': plan.status,
             'document_sha256': issued.sha256,
-            'issued_at': issued.issued_at.isoformat(),
+            'issued_at': utc_isoformat(issued.issued_at),
         }
 
     issued_at = issued.issued_at

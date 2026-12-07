@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -42,14 +42,29 @@ async def lifespan(app: FastAPI):
         logger.info("shutdown.complete")
 
 
-app = FastAPI(title='CourseRecom', version='1.0.0', lifespan=lifespan)
+production = settings.environment.casefold() in {'prod', 'production'}
+app = FastAPI(
+    title='CourseRecom',
+    version='1.0.0',
+    lifespan=lifespan,
+    docs_url=None if production else '/docs',
+    redoc_url=None if production else '/redoc',
+    openapi_url=None if production else '/openapi.json',
+)
 app.state.ready = False
 frontend_origin = urlsplit(settings.frontend_url)
 allowed_origins = {settings.frontend_url.rstrip('/')}
-for preview_port in ('4173', '5173'):
-    for preview_host in ('localhost', '127.0.0.1'):
-        allowed_origins.add(f'{frontend_origin.scheme}://{preview_host}:{preview_port}')
-if frontend_origin.hostname in {'localhost', '127.0.0.1'}:
+configured_origins = {
+    item.strip().rstrip('/')
+    for item in settings.cors_allowed_origins.split(',')
+    if item.strip()
+}
+allowed_origins.update(configured_origins)
+if not production:
+    for preview_port in ('4173', '5173'):
+        for preview_host in ('localhost', '127.0.0.1'):
+            allowed_origins.add(f'{frontend_origin.scheme}://{preview_host}:{preview_port}')
+if not production and frontend_origin.hostname in {'localhost', '127.0.0.1'}:
     alternate_host = '127.0.0.1' if frontend_origin.hostname == 'localhost' else 'localhost'
     alternate_netloc = alternate_host
     if frontend_origin.port:
@@ -64,11 +79,31 @@ if frontend_origin.hostname in {'localhost', '127.0.0.1'}:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(allowed_origins),
-    allow_origin_regex=r'https?://(localhost|127\.0\.0\.1)(:\d+)?',
+    allow_origin_regex=None if production else r'https?://(localhost|127\.0\.0\.1)(:\d+)?',
     allow_credentials=True,
-    allow_methods=['*'],
-    allow_headers=['*'],
+    allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allow_headers=['Authorization', 'Content-Type', 'X-Auth-Mode', 'X-Requested-With'],
 )
+
+
+@app.middleware('http')
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    connect_sources = "'self' " + ' '.join(sorted(allowed_origins))
+    response.headers.setdefault(
+        'Content-Security-Policy',
+        "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
+        "script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        "font-src 'self' data:; form-action 'self'; connect-src " + connect_sources,
+    )
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    forwarded_proto = request.headers.get('x-forwarded-proto', '').split(',')[0].strip().casefold()
+    if production and (request.url.scheme == 'https' or forwarded_proto == 'https'):
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    return response
 app.include_router(auth_router, prefix='/api')
 app.include_router(mahasiswa_router, prefix='/api')
 app.include_router(dosen_router, prefix='/api')

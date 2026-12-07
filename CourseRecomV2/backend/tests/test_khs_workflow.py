@@ -62,19 +62,19 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
         password_hash=get_password_hash('test-password'),
     )
     eligible = Course(
-        code='TST301', name='Kursus Layak', sks=3, semester=3, category='Software Engineering',
+        code='TST301', name='Kursus Layak', sks=3, semester=3, category='Matkul Pengayaan Software Engineering',
         prerequisite_codes='PRE001',
     )
     missing_prereq = Course(
-        code='TST302', name='Kursus Prasyarat', sks=3, semester=3, category='Data',
+        code='TST302', name='Kursus Prasyarat', sks=3, semester=3, category='Matkul Pengayaan',
         prerequisite_codes='MISSING',
     )
     d_grade_prereq = Course(
-        code='TST305', name='Prasyarat Nilai D', sks=3, semester=3, category='Data',
+        code='TST305', name='Prasyarat Nilai D', sks=3, semester=3, category='Matkul Pengayaan',
         prerequisite_codes='PRE002',
     )
     failed_grade_prereq = Course(
-        code='TST306', name='Prasyarat Nilai E', sks=3, semester=3, category='Data',
+        code='TST306', name='Prasyarat Nilai E', sks=3, semester=3, category='Matkul Pengayaan',
         prerequisite_codes='PRE003',
     )
     jaringan_course = Course(
@@ -83,18 +83,18 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
     )
     jaringan_prereq_course = Course(
         code='TST309', name='Kursus dengan Prasyarat Jaringan', sks=3, semester=3,
-        category='Jaringan', prerequisite_codes='03045026',
+        category='Matkul Pengayaan Jaringan', prerequisite_codes='03045026',
     )
     failed_repeat_course = Course(
-        code='TST308', name='Kursus yang Harus Diulang', sks=3, semester=3, category='Data',
+        code='TST308', name='Kursus yang Harus Diulang', sks=3, semester=3, category='Matkul Pengayaan',
     )
     previously_passed = Course(
-        code='TST303', name='Kursus Pernah Lulus', sks=3, semester=3, category='Data',
+        code='TST303', name='Kursus Pernah Lulus', sks=3, semester=3, category='Matkul Pengayaan',
         prerequisite_codes='',
     )
     multi_semester_course = Course(
         code='TST304', name='Kursus Multi Semester', sks=2, semester=5,
-        available_semesters='3,5', category='Data', description='Catatan dari katalog.',
+        available_semesters='3,5', category='Matkul Pengayaan', description='Catatan dari katalog.',
         prerequisite_text='PRE001 wajib lulus', prerequisite_codes='PRE001',
     )
     db.add_all([
@@ -275,6 +275,17 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             assert next(
                 item for item in recommendation_data['recommendations'] if item['code'] == 'TST309'
             )['factors']['interest'] == 0
+            saved_draft = client.put(
+                '/api/mahasiswa/rencana-studi/draft',
+                headers=headers,
+                json={'course_codes': ['TST301']},
+            )
+            assert saved_draft.status_code == 200, saved_draft.text
+            assert saved_draft.json()['status'] == 'draft'
+            persisted_drafts = client.get('/api/mahasiswa/rencana-studi', headers=headers)
+            assert any(plan['id'] == saved_draft.json()['id'] for plan in persisted_drafts.json())
+            removed_draft = client.delete(f"/api/mahasiswa/rencana-studi/{saved_draft.json()['id']}", headers=headers)
+            assert removed_draft.status_code == 204
             antara_courses = {
                 item['code']: item for item in recommendation_data['semester_antara']
             }

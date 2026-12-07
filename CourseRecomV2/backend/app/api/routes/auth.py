@@ -5,15 +5,14 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.config import settings
 from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.deps import AUTH_COOKIE_NAME, authenticate_user, clear_session_cookie, create_access_token, get_current_user, get_db, get_password_hash, set_session_cookie, verify_password
 from app.models import SystemSetting, User
-from app.schemas import AccountProfileResponse, AccountProfileUpdate, PasswordChange, StudentRegistration, TokenResponse, UserLogin, UserOut
-from app.services.validation import get_sks_quota
+from app.schemas import AccountProfileResponse, AccountProfileUpdate, PasswordChange, TokenResponse, UserLogin, UserOut
 from app.services.audit import write_audit
 from app.services.program_interests import get_program_interest_catalog, normalize_program_name, validate_program_interest
+from app.services.login_rate_limit import check_login_attempt, clear_login_failures, record_login_failure
 
 router = APIRouter()
 
@@ -32,8 +31,8 @@ def _academic_year_context(db: Session) -> dict[str, int | str]:
 
 
 @router.get('/auth/program-interests')
-def get_program_interests():
-    return get_program_interest_catalog()
+def get_program_interests(db: Session = Depends(get_db)):
+    return get_program_interest_catalog(db)
 
 
 @router.get('/auth/academic-year')
@@ -41,71 +40,12 @@ def get_academic_year(db: Session = Depends(get_db)):
     return _academic_year_context(db)
 
 
-@router.post('/auth/register', status_code=status.HTTP_201_CREATED, response_model=UserOut)
-def register_student(payload: StudentRegistration, db: Session = Depends(get_db)):
-    academic_year = _academic_year_context(db)
-    try:
-        program_study, interests = validate_program_interest(payload.program_study, payload.interests)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    if int(payload.angkatan) > academic_year['max_angkatan']:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f'Angkatan maksimal adalah {academic_year["max_angkatan"]} sesuai tahun ajaran {academic_year["academic_year"]}.',
-        )
-
-    if db.query(User).filter(User.nim == payload.nim).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='NIM sudah terdaftar.')
-
-    username = (payload.username or payload.nim).strip().casefold()
-    if db.query(User).filter(
-        (func.lower(User.username) == username) | (func.lower(User.nim) == username),
-    ).first():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='Username sudah terdaftar.')
-
-    student = User(
-        nim=payload.nim,
-        full_name=payload.full_name,
-        username=username,
-        program_study=program_study,
-        angkatan=payload.angkatan,
-        role='mahasiswa',
-        password_hash=get_password_hash(payload.password),
-        semester=1,
-        sks_lulus=0,
-        sks_sisa=settings.total_curriculum_sks,
-        kuota_sks=get_sks_quota(None, db),
-        interests=interests,
-        advisor_id=None,
+@router.post('/auth/register', status_code=status.HTTP_410_GONE)
+def register_student():
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail='Pendaftaran mandiri dinonaktifkan. Hubungi Admin Prodi untuk pembuatan akun dari roster resmi.',
     )
-    db.add(student)
-    try:
-        db.flush()
-        write_audit(
-            db,
-            student,
-            'student_self_registered',
-            'user',
-            student.id,
-            None,
-            {
-                'nim': student.nim,
-                'program_study': student.program_study,
-                'angkatan': student.angkatan,
-                'registration_method': 'manual',
-            },
-        )
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail='NIM atau username sudah terdaftar.',
-        ) from exc
-
-    db.refresh(student)
-    return student
 
 
 
@@ -113,26 +53,14 @@ def register_student(payload: StudentRegistration, db: Session = Depends(get_db)
 @router.post('/auth/login', response_model=TokenResponse)
 def login(payload: UserLogin, request: Request, http_response: Response, db: Session = Depends(get_db)):
     login_name = payload.username.strip()
-    user = db.query(User).filter(
-        (User.nim == login_name)
-        | (func.lower(User.username) == login_name.casefold())
-        | (func.lower(User.email) == login_name.casefold())
-    ).first()
+    check_login_attempt(request, login_name)
+    user = authenticate_user(db, login_name, payload.password)
     if not user:
-        write_audit(db, None, 'login_failed', 'user', payload.username, None, {'role': payload.role})
+        record_login_failure(request, login_name)
+        write_audit(db, None, 'login_failed', 'user', None, None, {'reason': 'invalid_credentials'})
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Username atau password salah.')
-    if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Akun dinonaktifkan atau belum aktif.')
-    if not authenticate_user(db, payload.username, payload.password):
-        write_audit(db, user, 'login_failed', 'user', user.id, None, {'reason': 'invalid_password'})
-        db.commit()
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Username atau password salah.')
-    if payload.role and payload.role != user.role:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail='Peran yang dipilih tidak sesuai dengan akun.',
-        )
+    clear_login_failures(request, login_name)
     token = create_access_token(user.nim, user.role, user.token_version)
     cookie_mode = request.headers.get('x-auth-mode', '').casefold() == 'cookie'
     if cookie_mode:

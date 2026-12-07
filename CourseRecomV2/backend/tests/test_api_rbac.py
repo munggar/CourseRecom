@@ -1,4 +1,5 @@
 import csv
+import json
 from io import StringIO
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -20,6 +21,7 @@ from app.models import (
     RecommendationCache,
     StudentRecord,
     StudyPlan,
+    SystemSetting,
     User,
 )
 
@@ -41,6 +43,81 @@ def test_health():
         response = readiness_client.get('/api/health')
         assert response.status_code == 200
         assert response.json()['status'] == 'ok'
+
+
+def test_security_headers_are_present_on_api_responses():
+    response = client.get('/api/auth/program-interests')
+    assert response.status_code == 200
+    assert response.headers['x-frame-options'] == 'DENY'
+    assert response.headers['x-content-type-options'] == 'nosniff'
+    assert "default-src 'self'" in response.headers['content-security-policy']
+    assert response.headers['referrer-policy'] == 'strict-origin-when-cross-origin'
+
+
+def test_login_rate_limit_blocks_repeated_invalid_credentials():
+    from app.services.login_rate_limit import reset_login_rate_limit_state
+
+    reset_login_rate_limit_state()
+    try:
+        for _ in range(settings.login_rate_limit_attempts):
+            response = client.post('/api/auth/login', json={
+                'username': f'unknown-{uuid4().hex}',
+                'password': 'invalid-password',
+            })
+            assert response.status_code == 401
+        blocked = client.post('/api/auth/login', json={
+            'username': 'different-unknown-user',
+            'password': 'invalid-password',
+        })
+        assert blocked.status_code == 429
+        assert int(blocked.headers['retry-after']) > 0
+    finally:
+        reset_login_rate_limit_state()
+
+
+def test_admin_can_configure_program_interest_options():
+    admin = client.post('/api/auth/login', json={'username': 'admin', 'password': 'password123'})
+    assert admin.status_code == 200
+    admin_headers = {'Authorization': f"Bearer {admin.json()['access_token']}"}
+    options = {'Sistem dan Teknologi Informasi': ['Peminatan Uji CourseRecom']}
+    result = client.put('/api/admin/settings', headers=admin_headers, json={
+        'key': 'program_interest_options',
+        'value': json.dumps(options),
+    })
+    assert result.status_code == 200, result.text
+    db = SessionLocal()
+    demo_student = db.query(User).filter(User.nim == '2203001').first()
+    original_program = demo_student.program_study if demo_student else None
+    original_interest = demo_student.interests if demo_student else None
+    if demo_student:
+        demo_student.program_study = 'Sistem dan Teknologi Informasi'
+        db.commit()
+    db.close()
+    try:
+        catalog = client.get('/api/auth/program-interests').json()
+        assert catalog['Sistem dan Teknologi Informasi']['options'] == options['Sistem dan Teknologi Informasi']
+        student = client.post('/api/auth/login', json={'username': '2203001', 'password': 'password123'})
+        assert student.status_code == 200
+        saved = client.put(
+            '/api/mahasiswa/profil',
+            headers={'Authorization': f"Bearer {student.json()['access_token']}"},
+            json={'interests': 'Peminatan Uji CourseRecom'},
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()['interests'] == 'Peminatan Uji CourseRecom'
+    finally:
+        db = SessionLocal()
+        try:
+            setting = db.query(SystemSetting).filter(SystemSetting.key == 'program_interest_options').first()
+            if setting:
+                db.delete(setting)
+            user = db.query(User).filter(User.nim == '2203001').first()
+            if user:
+                user.program_study = original_program
+                user.interests = original_interest
+            db.commit()
+        finally:
+            db.close()
 
 
 def test_cors_allows_localhost_and_loopback_frontend_origins():
@@ -72,7 +149,7 @@ def test_login_student():
         'password': 'password123',
         'role': 'dosen',
     })
-    assert mismatch.status_code == 403
+    assert mismatch.status_code == 200
 
 
 def test_krs_documents_and_plans_enforce_student_ownership():
@@ -377,7 +454,7 @@ def test_admin_override_can_unlock_and_replace_courses():
 
 
 
-def test_student_registration_creates_student_only_account():
+def test_public_student_registration_is_disabled():
     nim = f'NEW{uuid4().hex[:12]}'
     academic_year = client.get('/api/auth/academic-year')
     assert academic_year.status_code == 200
@@ -392,11 +469,7 @@ def test_student_registration_creates_student_only_account():
         'password': 'password-baru-123',
         'role': 'admin',
     })
-    assert response.status_code == 201, response.text
-    assert response.json()['role'] == 'mahasiswa'
-    assert response.json()['nim'] == nim
-    assert response.json()['program_study'] == 'Sistem dan Teknologi Informasi'
-    assert response.json()['interests'] == 'Manajemen Teknologi Informasi'
+    assert response.status_code == 410, response.text
 
     duplicate = client.post('/api/auth/register', json={
         'nim': nim,
@@ -406,33 +479,15 @@ def test_student_registration_creates_student_only_account():
         'angkatan': angkatan,
         'password': 'password-baru-123',
     })
-    assert duplicate.status_code == 409
-
-    login = client.post('/api/auth/login', json={
-        'username': nim,
-        'password': 'password-baru-123',
-        'role': 'mahasiswa',
-    })
-    assert login.status_code == 200
-    headers = {'Authorization': f'Bearer {login.json()["access_token"]}'}
-    current_user = client.get('/api/auth/me', headers=headers)
-    assert current_user.status_code == 200
-    assert current_user.json()['role'] == 'mahasiswa'
-    assert client.get('/api/admin/courses', headers=headers).status_code == 403
-
+    assert duplicate.status_code == 410
     db = SessionLocal()
     try:
-        student = db.query(User).filter(User.nim == nim).one()
-        assert student.role == 'mahasiswa'
-        assert student.password_hash != 'password-baru-123'
-        db.query(AuditLog).filter(AuditLog.actor_id == student.id).delete(synchronize_session=False)
-        db.delete(student)
-        db.commit()
+        assert db.query(User).filter(User.nim == nim).first() is None
     finally:
         db.close()
 
 
-def test_student_registration_rejects_invalid_angkatan_and_short_password():
+def test_public_student_registration_rejects_all_payloads():
     academic_year = client.get('/api/auth/academic-year')
     assert academic_year.status_code == 200
     max_year = int(academic_year.json()['max_angkatan'])
@@ -443,12 +498,13 @@ def test_student_registration_rejects_invalid_angkatan_and_short_password():
         'interests': 'Manajemen Teknologi Informasi',
         'password': 'password-baru-123',
     }
-    non_numeric = client.post('/api/auth/register', json={**base, 'angkatan': f'{max_year}A'})
-    assert non_numeric.status_code == 422
-    future_year = client.post('/api/auth/register', json={**base, 'angkatan': str(max_year + 1)})
-    assert future_year.status_code == 422
-    short_password = client.post('/api/auth/register', json={**base, 'angkatan': str(max_year), 'password': 'short'})
-    assert short_password.status_code == 422
+    for payload in (
+        {**base, 'angkatan': f'{max_year}A'},
+        {**base, 'angkatan': str(max_year + 1)},
+        {**base, 'angkatan': str(max_year), 'password': 'short'},
+    ):
+        response = client.post('/api/auth/register', json=payload)
+        assert response.status_code == 410
 
 
 def test_admin_roster_import_rejects_invalid_angkatan():
@@ -703,7 +759,7 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         sks=3,
         semester=4,
         available_semesters='4',
-        category='Pilihan',
+        category='Matkul Pengayaan',
         prerequisite_codes='',
         is_active=True,
     ))
@@ -942,7 +998,7 @@ def test_student_recommendations_separate_mandatory_courses_from_optional_recomm
         sks=3,
         semester=5,
         available_semesters='5',
-        category='Pilihan',
+        category='Matkul Pengayaan',
         is_active=True,
     )
     db.add_all([student, mandatory_course, optional_course])

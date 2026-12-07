@@ -40,7 +40,7 @@ PUBLIC_API_BASE_URL=https://api.example.edu/api
 VITE_API_BASE_URL=/api
 API_PROXY_TARGET=https://api.example.edu
 RECOMMENDATION_WEIGHTS={"similar_students":0.30,"academic_history":0.25,"interest":0.20,"curriculum":0.15,"course_pattern":0.10}
-PASSING_GRADES=A,A-,B+,B,B-,C+,C,C-
+PASSING_GRADES=A,A-,B+,B,B-,C+,C,C-,D
 TOTAL_CURRICULUM_SKS=144
 ```
 
@@ -67,13 +67,17 @@ Backend menjalankan migrasi Alembic saat startup. Migrasi mempertahankan histori
 
 Supabase Free saat ini mencantumkan batas 500 MB dan jeda setelah satu minggu tidak aktif: [harga/paket Supabase](https://supabase.com/pricing). Petunjuk connection string dan pilihan koneksi IPv4/IPv6 ada di [dokumentasi koneksi database Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
+OpenAPI, Swagger, dan ReDoc hanya tersedia di development/testing; semuanya dinonaktifkan pada production. CORS production memakai `FRONTEND_URL` serta origin tambahan eksplisit di `CORS_ALLOWED_ORIGINS` (pisahkan dengan koma). Login dibatasi oleh `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_WINDOW_SECONDS`, dan `LOGIN_RATE_LIMIT_COOLDOWN_SECONDS`.
+
 ## Akun demo
 
 - Mahasiswa: `2203001` / `password123`
 - Dosen PA: `pa001` / `password123`
 - Admin Prodi: `admin` / `password123`
 
-Mahasiswa dapat membuat akun sendiri melalui halaman **Daftar akun mahasiswa** tanpa kode pendaftaran. Admin Prodi tetap dapat mengimpor roster Excel `.xlsx` atau CSV UTF-8 melalui menu **Impor & Akun Mahasiswa**. Untuk NIM yang belum memiliki akun, sistem membuat akun otomatis dengan username NIM dan password awal acak yang dapat diunduh Admin satu kali. Jika mahasiswa sudah mendaftar manual dan data NIM, nama, program studi, serta angkatannya cocok, proses impor hanya menautkan akun yang sudah ada—tidak membuat duplikat dan tidak mengganti password mahasiswa. Akun dosen PA dan admin tetap dikelola administrator.
+Pendaftaran mandiri mahasiswa dinonaktifkan. Di production, login dan sesi lama mahasiswa hanya berlaku bila akun terhubung ke baris roster aktif. Admin Prodi membuat akun dari roster resmi Excel `.xlsx` atau CSV UTF-8 melalui menu **Impor & Akun Mahasiswa**. Untuk NIM yang belum memiliki akun, sistem membuat akun dengan username NIM dan password awal acak yang ditampilkan sekali untuk diunduh Admin. Akun legacy yang belum diverifikasi akan mendapat password sementara baru saat dicocokkan ke roster, sehingga password lama tidak lagi berlaku. Mahasiswa menghubungi Admin Prodi untuk pembuatan atau pemulihan akses akun. Akun dosen PA dan admin tetap dikelola administrator.
+
+Peminatan STI yang aktif adalah **Manajemen Sistem Informasi** dan **Kecerdasan Bisnis**. Admin dapat mengubah pilihan per program studi dari halaman **Manajemen Data → Pilihan Peminatan per Program Studi** dengan menyimpan objek JSON berisi array label. Kategori mata kuliah berawalan `Peminatan ` akan cocok dengan label peminatan yang dipilih.
 
 ## Alur KHS mahasiswa
 
@@ -114,8 +118,9 @@ Semua endpoint selain health dan login memerlukan token Bearer. Endpoint mahasis
 | Method | Path | Fungsi |
 |---|---|---|
 | `POST` | `/api/auth/login` | Login |
-| `POST` | `/api/auth/register` | Membuat akun mahasiswa secara manual tanpa kode pendaftaran |
+| `POST` | `/api/auth/register` | Dihentikan (HTTP 410); akun mahasiswa hanya dibuat dari roster Admin |
 | `GET` | `/api/auth/me` | Pengguna aktif |
+| `GET` | `/api/auth/program-interests` | Katalog minat/peminatan yang berlaku |
 | `GET` | `/api/admin/student-roster/template.xlsx` | Mengunduh template roster Excel (khusus Admin) |
 | `POST` | `/api/admin/student-roster/import` | Memvalidasi roster Excel/CSV dan membuat akun mahasiswa |
 | `GET` | `/api/admin/student-roster` | Ringkasan data roster dan akun yang dibuat |
@@ -125,6 +130,8 @@ Semua endpoint selain health dan login memerlukan token Bearer. Endpoint mahasis
 | `GET` | `/api/mahasiswa/profil` | Profil akademik dari KHS yang dikonfirmasi |
 | `PUT` | `/api/mahasiswa/profil` | Memperbarui minat |
 | `GET` | `/api/mahasiswa/rekomendasi` | Profil, rekomendasi valid, kandidat ditolak, faktor dan model |
+| `PUT` | `/api/mahasiswa/rencana-studi/draft` | Menyimpan draft KRS di server tanpa mengunci kursi |
+| `PUT` | `/api/mahasiswa/rencana-studi/draft` | Menyimpan draft KRS di server tanpa mengunci kursi |
 | `GET` | `/api/admin/courses` | Katalog kurikulum |
 | `POST` | `/api/admin/courses` | Menambah mata kuliah |
 | `PUT` | `/api/admin/courses/{code}` | Mengubah data mata kuliah |
@@ -155,3 +162,5 @@ npm run dev -- --host 0.0.0.0
 ```
 
 Saat startup, migrasi Alembic meng-upgrade schema dan menambahkan struktur yang belum ada dengan mempertahankan data historis. Untuk deployment dengan PostgreSQL, backup database sebelum upgrade dan uji pada salinan database versi lama terlebih dahulu. Tes SQLite tersedia di `backend/tests`; pengujian PostgreSQL dan deployment Docker harus dijalankan pada environment yang tersedia.
+
+Pemeriksaan front-end: `cd frontend && npm run test && npm run lint && npm run build`. Browser E2E membutuhkan paket Playwright dan Chromium: `python -m pip install -r e2e/requirements.txt`, `python -m playwright install chromium`, lalu `python e2e/run_browser_smoke.py` dari folder `CourseRecomV2`.

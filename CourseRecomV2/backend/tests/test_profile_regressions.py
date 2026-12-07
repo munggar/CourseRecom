@@ -111,7 +111,7 @@ def test_profile_update_rejects_empty_and_overlong_interests():
             json={'interests': 'Manajemen Sistem Informasi'},
         )
         assert response.status_code == 200, response.text
-        assert response.json()['interests'] == 'Manajemen Teknologi Informasi'
+        assert response.json()['interests'] == 'Manajemen Sistem Informasi'
     finally:
         cleanup_db = SessionLocal()
         cleanup_db.query(AuditLog).filter(AuditLog.actor_id == student_id).delete(synchronize_session=False)

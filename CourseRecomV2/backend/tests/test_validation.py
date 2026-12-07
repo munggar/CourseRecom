@@ -64,6 +64,14 @@ def test_ftii_program_interest_catalog_is_program_scoped():
         raise AssertionError('Interest dari prodi lain seharusnya ditolak.')
 
 
+def test_utc_isoformat_explicitly_marks_naive_database_timestamps_as_utc():
+    from datetime import datetime, timezone
+    from app.services.time_utils import utc_isoformat
+
+    assert utc_isoformat(datetime(2026, 1, 2, 3, 4, 5)) == '2026-01-02T03:04:05+00:00'
+    assert utc_isoformat(datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)) == '2026-01-02T03:04:05+00:00'
+
+
 def test_program_name_normalization_accepts_official_labels_and_abbreviations():
     from app.services.program_interests import normalize_program_name, validate_program_interest
 
@@ -71,5 +79,5 @@ def test_program_name_normalization_accepts_official_labels_and_abbreviations():
     assert normalize_program_name('Prodi Teknik Informatika (TI)') == 'Teknik Informatika'
     assert validate_program_interest('STI', 'Manajemen Sistem Informasi') == (
         'Sistem dan Teknologi Informasi',
-        'Manajemen Teknologi Informasi',
+        'Manajemen Sistem Informasi',
     )

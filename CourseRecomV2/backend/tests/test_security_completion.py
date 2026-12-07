@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.database import SessionLocal, ensure_schema
+from app.config import settings
 from app.deps import create_access_token, get_password_hash
 from app.main import app
 from app.models import AuditLog, User
@@ -81,6 +82,23 @@ def test_password_change_invalidates_old_token_and_issues_new_login_token():
     })
     assert login.status_code == 200, login.text
     assert login.json()['access_token']
+
+
+def test_production_student_authentication_requires_an_active_official_roster(monkeypatch):
+    db = SessionLocal()
+    user = _create_user(db, 'ROSTER-GATE')
+    token = create_access_token(user.nim, user.role, user.token_version)
+    nim = user.nim
+    db.close()
+    monkeypatch.setattr(settings, 'environment', 'production')
+
+    unauthenticated = client.post('/api/auth/login', json={
+        'username': nim,
+        'password': 'old-password',
+    })
+    assert unauthenticated.status_code == 401
+    old_session = client.get('/api/auth/me', headers={'Authorization': f'Bearer {token}'})
+    assert old_session.status_code == 401
 
 
 def test_username_change_invalidates_old_token():

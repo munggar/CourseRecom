@@ -8,6 +8,9 @@ from app.services.recommendation import (
     _course_recommendation_explanation,
     _interest_topic_score,
     _interest_groups,
+    is_mandatory_course,
+    is_enrichment_course,
+    matches_selected_specialization,
     _peer_course_scores,
     _score_with_available_factors,
     _similar_students_factor,
@@ -297,6 +300,42 @@ def test_interest_respects_explicit_course_catalog_specialization_tags():
     assert _interest_topic_score(data_course, 'Manajemen Sistem Informasi')[0] == 0.0
     assert _interest_topic_score(msi_course, 'Manajemen Sistem Informasi')[0] == 1.0
     assert _interest_topic_score(msi_course, 'Kecerdasan Bisnis')[0] == 0.0
+
+
+def test_course_type_and_semester_notes_control_recommendation_eligibility():
+    core_course = SimpleNamespace(
+        name='Manajemen Proyek dan Perubahan',
+        category='Manajemen & Sistem Informasi',
+        description='Wajib Semester 5',
+        semester=5,
+    )
+    prerequisite_note = SimpleNamespace(
+        name='Kursus dengan prasyarat',
+        category='Matkul Pengayaan',
+        description='Algoritma Dasar wajib lulus',
+        semester=5,
+    )
+    other_semester_course = SimpleNamespace(
+        name='Mata kuliah inti',
+        category='Manajemen & Sistem Informasi',
+        description='Wajib Semester 5',
+        semester=7,
+    )
+    enrichment = SimpleNamespace(category='Matkul Pengayaan')
+    kb = SimpleNamespace(category='Peminatan Kecerdasan Bisnis')
+    msi = SimpleNamespace(category='Peminatan Manajemen SI')
+    configurable_specialization = SimpleNamespace(category='Peminatan Analitika Pengalaman')
+
+    assert is_mandatory_course(core_course, 5)
+    assert not is_mandatory_course(core_course, 3)
+    assert not is_mandatory_course(prerequisite_note, 5)
+    assert not is_mandatory_course(other_semester_course, 7)
+    assert is_enrichment_course(enrichment)
+    assert matches_selected_specialization(kb, 'Kecerdasan Bisnis')
+    assert matches_selected_specialization(msi, 'Manajemen Sistem Informasi')
+    assert matches_selected_specialization(msi, 'Manajemen Teknologi Informasi')
+    assert not matches_selected_specialization(kb, 'Manajemen Sistem Informasi')
+    assert matches_selected_specialization(configurable_specialization, 'Analitika Pengalaman')
 
 
 

@@ -7,10 +7,9 @@ from sqlalchemy.orm import Session, load_only
 
 from app.config import settings
 from app.models import AdvisorCourseFeedback, Course, KhsDocument, RecommendationModelVersion, StudentRecord, User
-from app.services.time_utils import utc_now_naive
+from app.services.time_utils import utc_now_naive, utc_isoformat
 from app.services.khs_parser import GRADE_POINTS
 from app.services.validation import get_sks_quota
-from datetime import timezone
 
 
 
@@ -26,20 +25,28 @@ def is_mandatory_course(course: Course | dict, semester: int | None = None) -> b
         description = str(course.description or '')
         course_semester = semester or course.semester
 
-    if re.search(r'\bwajib\b', category, flags=re.IGNORECASE):
+    if re.fullmatch(r'\s*(?:mata kuliah )?wajib\s*', category, flags=re.IGNORECASE):
         return True
-    labels = list(re.finditer(
-        r'\bwajib\b(?:\s+semester\s+(\d+))?',
-        description,
-        flags=re.IGNORECASE,
-    ))
-    if not labels:
-        return False
-    if course_semester is None:
+    category_semesters = [
+        int(match.group(1))
+        for match in re.finditer(r'\bwajib\s+semester\s+(\d+)\b', category, re.IGNORECASE)
+    ]
+    if category_semesters:
+        return course_semester is not None and int(course_semester) in category_semesters
+    if re.fullmatch(r'\s*(?:mata kuliah )?wajib\s*', description, flags=re.IGNORECASE):
         return True
-    return any(
-        not match.group(1) or int(match.group(1)) == int(course_semester)
-        for match in labels
+    required_semesters = [
+        int(match.group(1))
+        for match in re.finditer(
+            r'\bwajib\s+semester\s+(\d+)\b',
+            description,
+            flags=re.IGNORECASE,
+        )
+    ]
+    return bool(
+        required_semesters
+        and course_semester is not None
+        and int(course_semester) in required_semesters
     )
 
 
@@ -51,13 +58,14 @@ def matches_selected_specialization(course: Course, interests: str) -> bool:
     category = _normalize_text(course.category or '')
     if not category.startswith('peminatan '):
         return False
-    if 'kecerdasan bisnis' not in category and 'manajemen si' not in category:
-        return False
+    interest_labels = [_normalize_text(value) for value in (interests or '').split(',') if value.strip()]
+    if any(label and label in category for label in interest_labels):
+        return True
     return _interest_matches(course.category or '', interests)
 
 
 INTEREST_ALIASES = {
-    'manajemen teknologi informasi': {
+    'manajemen sistem informasi': {
         'manajemen teknologi informasi', 'manajemen sistem informasi',
         'manajemen & sistem informasi', 'peminatan manajemen si',
         'peminatan msi', 'sistem informasi', 'information systems', 'msi', 'mti',
@@ -83,7 +91,7 @@ INTEREST_ALIASES = {
 }
 
 INTEREST_TOPIC_MAP = {
-    'manajemen teknologi informasi': {
+    'manajemen sistem informasi': {
         'information_systems', 'application_development', 'programming',
         'database_management', 'it_infrastructure', 'enterprise_systems',
         'it_governance', 'business_process',
@@ -642,7 +650,7 @@ def _build_model_runtime_info(
         'available_history_records': available_history_records,
         'available_history_students': available_history_students,
         'trained_at': (
-            latest_model.trained_at.replace(tzinfo=timezone.utc).isoformat()
+            utc_isoformat(latest_model.trained_at)
             if latest_model and latest_model.trained_at else None
         ),
         'metrics': metrics or None,
@@ -920,7 +928,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
         if feedback:
             item['advisor_feedback'] = {
                 'reason': feedback.reason,
-                'reviewed_at': feedback.created_at.isoformat(),
+                'reviewed_at': utc_isoformat(feedback.created_at),
             }
             item['valid'] = False
             item['reason_block'] = f"Ditolak Dosen PA sebelumnya: {feedback.reason}"
