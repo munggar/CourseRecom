@@ -173,7 +173,7 @@ def test_legacy_migration_preserves_academic_history_and_backfills_access_roster
         assert legacy_roster.registered_user_id == 1
         assert legacy_roster.registration_mode == 'legacy_migration'
         assert legacy_roster.student_type == 'legacy_existing'
-        assert legacy_roster.self_registration_eligible is False
+        assert legacy_roster.self_registration_eligible in (False, 0)
         assert legacy_roster.academic_status == 'legacy_migrated'
         assert legacy_roster.verified_at is None
         assert legacy_roster.registration_source == 'legacy_migration'
