@@ -42,7 +42,7 @@ The originally failing four backend scenarios were fixed by correcting eligibili
 
 ## 4. Database and deployment changes
 
-Migration `20261207_07` adds registration mode, student type, eligibility, academic status, verification timestamp and registration source to the existing `student_roster_entries` table. Existing rows backfill as regular/Admin-imported; linked records receive their prior registration timestamp as verification time. Configurable program-interest choices continue to use the existing `system_settings` table. The configured environment files include D as passing and document limiter settings and CORS origins.
+Migration `20261207_07` adds registration mode, student type, eligibility, academic status, verification timestamp and source to the existing `student_roster_entries` table. Existing rows backfill as regular/Admin-imported; linked records receive their prior registration timestamp as verification time. Configurable program-interest choices continue to use the existing `system_settings` table. The configured environment files include D as passing and document limiter settings and CORS origins.
 
 The reset credential endpoint is Admin-only, rejects accounts not linked to an active official roster, generates a random temporary password, invalidates previous sessions by incrementing `token_version`, writes an audit event, and sends `Cache-Control: no-store`. Identity verification happens outside the application before the Admin invokes reset; the application does not claim to verify an email address it has not validated.
 

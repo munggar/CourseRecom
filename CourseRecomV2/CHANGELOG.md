@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-07 — Legacy student access continuity
+
+- Add migration `20261207_08` to backfill existing active mahasiswa accounts with complete identity data into the roster and link them to their existing account IDs.
+- Preserve the student's existing password hash and session version; do not create duplicate users or issue temporary passwords.
+- Mark rows as `legacy_migration` / `legacy_existing` so the transition is distinguishable from a fresh official roster import.
+- Leave inactive accounts, non-student roles, incomplete identity records, inactive roster entries and identity conflicts untouched for Admin review.
+- Explicitly document that migration continuity is based on an existing CourseRecom account, not an independent UHAMKA SIAKAD/CONNECT verification.
+
 ## 2026-12-07 — Dual onboarding and identity verification
 
 - Restore self-registration for lanjut studi students using Admin-imported eligibility records; registration does not require an invitation code.

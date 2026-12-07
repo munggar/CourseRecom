@@ -17,7 +17,11 @@ CourseRecom supports two roster-controlled onboarding routes. Both rely on Admin
 4. The backend exact-matches NIM, normalizes whitespace/case for name, canonicalizes program name, matches angkatan and checks eligibility/active/unregistered state.
 5. In one transaction it creates a mahasiswa account and consumes eligibility. A unique NIM and one-to-one roster link prevent duplicate accounts; concurrent attempts fail closed.
 
-Both routes use ordinary login after account creation. There is no invitation code. Registration errors for unknown, ineligible, mismatched or already-linked NIMs use the same generic response to limit enumeration. A manual-review conflict is not silently repaired by overwriting an account.
+## Legacy account continuity
+
+Migration `20261207_08` creates roster links for pre-existing, active CourseRecom mahasiswa accounts when NIM, full name, program study and four-digit angkatan are all present and structurally valid. If an existing roster row with the same NIM exists, it is linked only when it is active, unclaimed and its identity matches; the migration never reactivates an inactive row or overwrites a conflicting identity.
+
+This is a continuity bridge for accounts already present in CourseRecom before roster enforcement. It preserves the existing password hash and token version, creates no second user account, and labels the row `legacy_migration`. It does **not** independently verify the account against UHAMKA SIAKAD/CONNECT. An Admin-imported official roster remains the authoritative identity source. Accounts with incomplete profiles or mismatched roster data remain unlinked and require Admin review/import from authorized source data.
 
 ## Roster import fields
 
