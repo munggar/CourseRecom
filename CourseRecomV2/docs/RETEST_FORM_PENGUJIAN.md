@@ -9,7 +9,7 @@ Versi kode: branch `fix/dual-onboarding-security-and-qa` dengan perubahan lokal 
 | ID formulir | Hasil retest | Bukti / catatan |
 |---|---|---|
 | BUG-01 — percobaan login berulang | Ditutup | Rate limit login diuji; reset password Admin kini memakai cooldown yang sama. Regresi reset berulang mengharapkan HTTP 429 setelah batas konfigurasi. |
-| BUG-02 — pendaftaran mahasiswa tanpa verifikasi roster | Ditutup | Alur pendaftaran mengikat identitas ke roster aktif; tes backend dan browser mencakup NIM/nama tidak cocok dan pendaftaran lanjut studi. |
+| BUG-02 — pendaftaran mahasiswa tanpa verifikasi roster | Ditutup | Pendaftaran akun mandiri dinonaktifkan (HTTP 410); seluruh akun dibuat Admin melalui roster dan akun lama yang cocok ditautkan tanpa mengganti password. |
 | BUG-03 — dokumentasi API tampil di produksi | Ditutup | FastAPI menonaktifkan `/docs`, `/redoc`, dan OpenAPI pada environment production. |
 | BUG-04 — header keamanan hilang | Ditutup | Header CSP, HSTS pada HTTPS production, X-Frame-Options, nosniff, Referrer-Policy, dan Permissions-Policy diterapkan; tes header API lulus. |
 | BUG-05 — grade D diperlakukan tidak konsisten | Ditutup | Passing-grade berasal dari konfigurasi; tes rekomendasi dan progres akademik masuk dalam suite lulus. |
@@ -35,6 +35,13 @@ Versi kode: branch `fix/dual-onboarding-security-and-qa` dengan perubahan lokal 
 | NEW-09 — pilihan program/peminatan statis | Ditutup pada alur pendaftaran | Form pendaftaran membaca program/minat dari `/auth/program-interests`; pilihan STI tetap mengikuti dua peminatan resmi yang dikonfigurasi. |
 | NEW-10 — parser kode MK angka | Lulus tes parser | Impor katalog Excel memiliki tes untuk kolom Bahasa Indonesia, prasyarat, dan kode/semester berulang. |
 | NEW-11 — draft KRS hanya di localStorage | Ditutup pada penyimpanan utama | Draft tersimpan melalui API dan database. Browser masih memakai localStorage berlingkup NIM sebagai pemulihan lokal; UI sekarang menampilkan status menyimpan/tersimpan/gagal dan meter kuota SKS. Tes browser belum menguji putus koneksi saat autosave. |
+
+## Perubahan alur akun setelah retest awal
+
+- Pendaftaran akun mandiri dihapus; endpoint lama mengembalikan HTTP 410.
+- Seluruh akun mahasiswa baru dibuat Admin dengan password awal bersama `uhamka123`.
+- Modal saran ganti password bersifat opsional dan dapat ditutup dengan **Nanti**.
+- Pemulihan password menerima password lama atau password sementara dari Admin, lalu mencabut sesi lama setelah password baru disimpan.
 
 ## Verifikasi lokal
 
