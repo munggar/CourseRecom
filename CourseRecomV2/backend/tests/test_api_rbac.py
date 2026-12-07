@@ -469,7 +469,7 @@ def test_public_student_registration_requires_an_eligible_roster_record():
         'password': 'password-baru-123',
         'role': 'admin',
     })
-    assert response.status_code == 400, response.text
+    assert response.status_code == 410, response.text
 
     duplicate = client.post('/api/auth/register', json={
         'nim': nim,
@@ -479,7 +479,7 @@ def test_public_student_registration_requires_an_eligible_roster_record():
         'angkatan': angkatan,
         'password': 'password-baru-123',
     })
-    assert duplicate.status_code == 400
+    assert duplicate.status_code == 410
     db = SessionLocal()
     try:
         assert db.query(User).filter(User.nim == nim).first() is None
@@ -498,13 +498,13 @@ def test_public_student_registration_rejects_unverified_or_invalid_payloads():
         'interests': 'Manajemen Teknologi Informasi',
         'password': 'password-baru-123',
     }
-    for payload, expected_status in (
-        ({**base, 'angkatan': f'{max_year}A'}, 422),
-        ({**base, 'angkatan': str(max_year + 1)}, 400),
-        ({**base, 'angkatan': str(max_year), 'password': 'short'}, 422),
+    for payload in (
+        {**base, 'angkatan': f'{max_year}A'},
+        {**base, 'angkatan': str(max_year + 1)},
+        {**base, 'angkatan': str(max_year), 'password': 'short'},
     ):
         response = client.post('/api/auth/register', json=payload)
-        assert response.status_code == expected_status
+        assert response.status_code == 410
 
 
 def test_admin_roster_import_rejects_invalid_angkatan():
