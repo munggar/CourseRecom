@@ -202,6 +202,9 @@ function App() {
   const [view, setView] = useState('dashboard');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
+  const [authMode, setAuthMode] = useState('login');
+  const [registrationDraft, setRegistrationDraft] = useState({ nim: '', full_name: '', program_study: 'Sistem dan Teknologi Informasi', interests: 'Kecerdasan Bisnis', angkatan: '', password: '' });
+  const [studentRosterMode, setStudentRosterMode] = useState('admin_created');
   const [profile, setProfile] = useState(null);
   const [programInterestCatalog, setProgramInterestCatalog] = useState(PROGRAM_INTERESTS);
   const [recommendationResult, setRecommendationResult] = useState(EMPTY_RECOMMENDATIONS);
@@ -822,6 +825,23 @@ function App() {
     }
   };
 
+  const registerEligibleStudent = async (event) => {
+    event.preventDefault();
+    setLoading(true);
+    setLoginError('');
+    try {
+      await apiRequest('/auth/register', { method: 'POST', body: JSON.stringify(registrationDraft) });
+      setAuthMode('login');
+      setForm({ username: registrationDraft.nim, password: '' });
+      setLoginError('Pendaftaran terverifikasi. Silakan masuk dengan NIM dan password baru.');
+      setRegistrationDraft((value) => ({ ...value, password: '' }));
+    } catch (error) {
+      setLoginError(error.message || 'Pendaftaran gagal diverifikasi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const loadAccountProfile = async () => {
     const account = await apiRequest('/auth/profile');
     setAccountProfileDraft({
@@ -931,7 +951,9 @@ function App() {
       return;
     }
     if (!window.confirm(
-      'Impor ini membuat akun mahasiswa baru dan memverifikasi akun lama yang belum terhubung ke roster. Password awal/hasil reset tersedia satu kali dalam file khusus admin. Pastikan file disimpan dan dibagikan secara pribadi.',
+      studentRosterMode === 'admin_created'
+        ? 'Impor ini membuat akun mahasiswa reguler. Password awal tersedia satu kali untuk Admin. Akun lama yang belum tertaut tidak akan diambil alih.'
+        : 'Impor ini hanya menambahkan kelayakan daftar mandiri mahasiswa lanjut studi; akun belum dibuat.',
     )) return;
 
     setStudentRosterBusy(true);
@@ -940,6 +962,7 @@ function App() {
     try {
       const body = new FormData();
       body.append('file', studentRosterFile);
+      body.append('registration_mode', studentRosterMode);
       const result = await apiRequest('/admin/student-roster/import', {
         method: 'POST',
         body,
@@ -951,8 +974,8 @@ function App() {
       setStudentCredentials(Array.isArray(result.credentials) ? result.credentials : []);
       pushToast(
         'Impor selesai: ' + result.imported + ' data, ' + (result.created_accounts || 0)
-          + ' akun baru dibuat, ' + (result.reset_legacy_accounts || 0)
-          + ' akun lama diperbarui untuk verifikasi roster, ' + (result.already_registered || 0)
+          + ' akun baru dibuat, ' + (result.self_registration_eligible || 0)
+          + ' kelayakan daftar mandiri, ' + (result.already_registered || 0)
           + ' akun sudah tersedia. ' + (result.waiting || 0) + ' belum memiliki akun.',
         'success',
       );
@@ -2510,10 +2533,11 @@ function App() {
           </section>
           <section style={{ marginTop: 26 }}>
             <h3>1. Impor Excel / CSV mahasiswa</h3>
-            <p className="muted">Kolom wajib: NIM, Nama Lengkap, Program Studi, dan Angkatan. Sistem memvalidasi NIM ganda, program studi, format angkatan, serta konflik dengan akun lama. Setiap NIM baru akan dibuatkan akun mahasiswa dengan username NIM dan password awal acak.</p>
+            <p className="muted">Kolom wajib: NIM, Nama Lengkap, Program Studi, dan Angkatan. Gunakan mode reguler untuk membuat akun Admin, atau mode lanjut studi untuk mengimpor kelayakan tanpa membuat akun.</p>
             <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
               <button className="btn outline" type="button" disabled={studentRosterBusy} onClick={downloadStudentRosterTemplate}>Unduh template Excel</button>
               <form className="form-grid" onSubmit={importStudentRoster} style={{ flex: '1 1 320px', minWidth: 260 }}>
+                <label><span className="muted">Jalur onboarding roster</span><select value={studentRosterMode} onChange={(event) => setStudentRosterMode(event.target.value)}><option value="admin_created">Mahasiswa reguler — Admin membuat akun</option><option value="self_registration">Lanjut studi — izinkan daftar mandiri</option></select></label>
                 <label>
                   <span className="muted">File roster (.xlsx atau .csv, maksimal 2 MB)</span>
                   <input
@@ -2525,7 +2549,7 @@ function App() {
                   />
                 </label>
                 <button className="btn primary" type="submit" disabled={studentRosterBusy || !studentRosterFile}>
-                  {studentRosterBusy ? 'Memproses...' : 'Validasi & buat akun mahasiswa'}
+                  {studentRosterBusy ? 'Memproses...' : studentRosterMode === 'admin_created' ? 'Validasi & buat akun' : 'Validasi & impor kelayakan'}
                 </button>
               </form>
             </div>
@@ -4148,7 +4172,20 @@ function App() {
             <p>Analisis kemiripan riwayat akademik, minat, nilai prasyarat, dan kurikulum untuk membantu menemukan rekomendasi mata kuliah yang lebih relevan.</p>
             <div className="login-ml-tags"><span>Academic History</span><span>Similar Students</span><span>Smart Recommendation</span></div>
           </div>
-            <>
+            {authMode === 'register' ? (
+              <form className="form-grid" onSubmit={registerEligibleStudent}>
+                <p className="muted">Pendaftaran ini hanya untuk mahasiswa lanjut studi yang datanya telah diimpor dan diverifikasi Admin Prodi.</p>
+                <label><span className="muted">NIM resmi</span><input required value={registrationDraft.nim} onChange={(event) => setRegistrationDraft({ ...registrationDraft, nim: event.target.value })} /></label>
+                <label><span className="muted">Nama lengkap sesuai roster</span><input required value={registrationDraft.full_name} onChange={(event) => setRegistrationDraft({ ...registrationDraft, full_name: event.target.value })} /></label>
+                <label><span className="muted">Program studi</span><select value={registrationDraft.program_study} onChange={(event) => setRegistrationDraft({ ...registrationDraft, program_study: event.target.value, interests: PROGRAM_INTERESTS[event.target.value]?.options?.[0] || '' })}>{Object.keys(PROGRAM_INTERESTS).map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
+                <label><span className="muted">Bidang minat</span><select value={registrationDraft.interests} onChange={(event) => setRegistrationDraft({ ...registrationDraft, interests: event.target.value })}>{(PROGRAM_INTERESTS[registrationDraft.program_study]?.options || []).map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                <label><span className="muted">Angkatan</span><input required inputMode="numeric" maxLength={4} value={registrationDraft.angkatan} onChange={(event) => setRegistrationDraft({ ...registrationDraft, angkatan: event.target.value })} /></label>
+                <label><span className="muted">Buat password (minimal 8 karakter)</span><input required type="password" autoComplete="new-password" minLength={8} value={registrationDraft.password} onChange={(event) => setRegistrationDraft({ ...registrationDraft, password: event.target.value })} /></label>
+                <button className="btn primary" type="submit" disabled={loading}>{loading ? 'Memverifikasi...' : 'Verifikasi & daftar'}</button>
+                <button className="btn outline" type="button" onClick={() => { setAuthMode('login'); setLoginError(''); }}>Kembali ke login</button>
+              </form>
+            ) : (
+              <>
               <form className="form-grid" onSubmit={login}>
                 <label>
                   <span className="muted">NIM atau Username</span>
@@ -4168,7 +4205,9 @@ function App() {
                 </button>
               </form>
               <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi. Lupa password? Hubungi Admin Prodi untuk verifikasi identitas dan reset password melalui panel Admin.</p>
+              <button className="btn outline" type="button" onClick={() => { setAuthMode('register'); setLoginError(''); }}>Daftar mahasiswa lanjut studi</button>
             </>
+            )}
           {!IS_PRODUCTION_ENVIRONMENT && (
             <div className="login-demo">
               <Info size={18} aria-hidden="true" />

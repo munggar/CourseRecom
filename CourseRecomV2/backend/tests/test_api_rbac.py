@@ -454,7 +454,7 @@ def test_admin_override_can_unlock_and_replace_courses():
 
 
 
-def test_public_student_registration_is_disabled():
+def test_public_student_registration_requires_an_eligible_roster_record():
     nim = f'NEW{uuid4().hex[:12]}'
     academic_year = client.get('/api/auth/academic-year')
     assert academic_year.status_code == 200
@@ -469,7 +469,7 @@ def test_public_student_registration_is_disabled():
         'password': 'password-baru-123',
         'role': 'admin',
     })
-    assert response.status_code == 410, response.text
+    assert response.status_code == 400, response.text
 
     duplicate = client.post('/api/auth/register', json={
         'nim': nim,
@@ -479,7 +479,7 @@ def test_public_student_registration_is_disabled():
         'angkatan': angkatan,
         'password': 'password-baru-123',
     })
-    assert duplicate.status_code == 410
+    assert duplicate.status_code == 400
     db = SessionLocal()
     try:
         assert db.query(User).filter(User.nim == nim).first() is None
@@ -487,7 +487,7 @@ def test_public_student_registration_is_disabled():
         db.close()
 
 
-def test_public_student_registration_rejects_all_payloads():
+def test_public_student_registration_rejects_unverified_or_invalid_payloads():
     academic_year = client.get('/api/auth/academic-year')
     assert academic_year.status_code == 200
     max_year = int(academic_year.json()['max_angkatan'])
@@ -498,13 +498,13 @@ def test_public_student_registration_rejects_all_payloads():
         'interests': 'Manajemen Teknologi Informasi',
         'password': 'password-baru-123',
     }
-    for payload in (
-        {**base, 'angkatan': f'{max_year}A'},
-        {**base, 'angkatan': str(max_year + 1)},
-        {**base, 'angkatan': str(max_year), 'password': 'short'},
+    for payload, expected_status in (
+        ({**base, 'angkatan': f'{max_year}A'}, 422),
+        ({**base, 'angkatan': str(max_year + 1)}, 400),
+        ({**base, 'angkatan': str(max_year), 'password': 'short'}, 422),
     ):
         response = client.post('/api/auth/register', json=payload)
-        assert response.status_code == 410
+        assert response.status_code == expected_status
 
 
 def test_admin_roster_import_rejects_invalid_angkatan():

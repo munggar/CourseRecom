@@ -139,7 +139,7 @@ def run_browser_smoke() -> None:
                     downloaded_path = Path(download.path())
                     assert downloaded_path.read_bytes()[:2] == b'PK', 'Excel template is not a valid XLSX ZIP package.'
 
-                    # Admin onboarding: import a roster row, create the account, and export its initial credentials.
+                    # Admin onboarding: regular import creates a student account and exports its initial credentials.
                     student_nim = 'E2E' + str(int(time.time()))[-10:]
                     student_name = 'Mahasiswa Browser Uji'
                     roster_file = temp_path / 'roster-e2e.xlsx'
@@ -155,7 +155,7 @@ def run_browser_smoke() -> None:
                     page.get_by_role('heading', name='Impor Data & Pembuatan Akun').wait_for(state='visible', timeout=15000)
                     page.locator('input[type="file"]').set_input_files(str(roster_file))
                     page.once('dialog', lambda dialog: dialog.accept())
-                    page.get_by_role('button', name='Validasi & buat akun mahasiswa').click()
+                    page.get_by_role('button', name='Validasi & buat akun', exact=True).click()
                     page.get_by_role('heading', name='Kredensial akun awal siap diunduh').wait_for(
                         state='visible',
                         timeout=20000,
@@ -170,6 +170,28 @@ def run_browser_smoke() -> None:
                     initial_password = credentials['Password Awal']
                     assert len(initial_password) >= 12
 
+                    # Reimporting the same regular row must not create or rotate credentials.
+                    page.locator('input[type="file"]').set_input_files(str(roster_file))
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    page.get_by_role('button', name='Validasi & buat akun', exact=True).click()
+                    page.get_by_text('1 akun sudah tersedia', exact=False).wait_for(state='visible', timeout=15000)
+
+                    # Import a continuing-study eligibility row without creating an account.
+                    continuing_nim = 'CONT' + str(int(time.time()))[-10:]
+                    continuing_name = 'Mahasiswa Lanjut Studi Browser'
+                    eligibility_file = temp_path / 'eligibility-e2e.xlsx'
+                    eligibility_workbook = Workbook()
+                    eligibility_sheet = eligibility_workbook.active
+                    eligibility_sheet.append(['NIM', 'Nama Lengkap', 'Program Studi', 'Angkatan'])
+                    eligibility_sheet.append([continuing_nim, continuing_name, 'STI', '2022'])
+                    eligibility_workbook.save(eligibility_file)
+                    page.get_by_label('Jalur onboarding roster').select_option('self_registration')
+                    page.locator('input[type="file"]').set_input_files(str(eligibility_file))
+                    page.once('dialog', lambda dialog: dialog.accept())
+                    page.get_by_role('button', name='Validasi & impor kelayakan').click()
+                    page.get_by_text('1 kelayakan daftar mandiri', exact=False).wait_for(state='visible', timeout=15000)
+                    assert page.get_by_role('heading', name='Kredensial akun awal siap diunduh').count() == 0
+
                     page.reload(wait_until='domcontentloaded')
                     page.locator('.topbar-label').wait_for(state='visible', timeout=20000)
                     student_row = page.locator('tr').filter(has_text=student_nim)
@@ -180,12 +202,26 @@ def run_browser_smoke() -> None:
                     temporary_password = page.locator('.notice code').inner_text()
                     assert temporary_password and temporary_password != initial_password
 
-                    # Student accounts are provisioned by the official admin roster only.
+                    # Only an imported eligible continuing-study record can self-register.
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
                     assert not any(cookie['name'] == 'course_recom_session' for cookie in context.cookies())
-                    assert page.get_by_role('button', name='Daftar akun mahasiswa').count() == 0
-                    assert page.get_by_text('Akun mahasiswa dibuat oleh Admin Prodi melalui roster resmi.').count() == 1
+                    page.get_by_role('button', name='Daftar mahasiswa lanjut studi').click()
+                    page.get_by_label('NIM resmi').fill(continuing_nim)
+                    page.get_by_label('Nama lengkap sesuai roster').fill(continuing_name)
+                    page.get_by_label('Program studi').select_option(label='Sistem dan Teknologi Informasi')
+                    page.get_by_label('Bidang minat').select_option(label='Kecerdasan Bisnis')
+                    page.get_by_label('Angkatan').fill('2022')
+                    continuing_password = 'continuing-browser-password'
+                    page.get_by_label('Buat password (minimal 8 karakter)').fill(continuing_password)
+                    page.get_by_role('button', name='Verifikasi & daftar').click()
+                    page.get_by_role('button', name='Masuk', exact=True).wait_for(state='visible', timeout=15000)
+                    page.get_by_label('NIM atau Username').fill(continuing_nim)
+                    page.get_by_label('Password', exact=True).fill(continuing_password)
+                    page.get_by_role('button', name='Masuk', exact=True).click()
+                    assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
+                    page.get_by_role('button', name='Keluar').click()
+                    page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
 
                     # An account created by Admin can sign in with its exported initial password.
                     login(page, student_nim, temporary_password)

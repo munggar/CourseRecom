@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timedelta
 from io import BytesIO, StringIO
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from openpyxl import Workbook as ExcelWorkbook, load_workbook
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -149,9 +149,12 @@ def _roster_cell_text(value: object) -> str:
 @router.post('/admin/student-roster/import')
 async def import_student_roster(
     file: UploadFile = File(...),
+    registration_mode: str = Form('admin_created'),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles('admin')),
 ):
+    if registration_mode not in {'admin_created', 'self_registration'}:
+        raise HTTPException(status_code=422, detail='Mode impor tidak valid.')
     filename = (file.filename or '').casefold()
     is_xlsx = filename.endswith('.xlsx')
     if not (is_xlsx or filename.endswith('.csv')):
@@ -247,7 +250,7 @@ async def import_student_roster(
         raise HTTPException(status_code=422, detail='Tidak ada baris data mahasiswa pada file roster.')
 
     now = utc_now_naive()
-    created_roster = updated_roster = already_registered = created_accounts = reset_legacy_accounts = 0
+    created_roster = updated_roster = already_registered = created_accounts = eligible_count = 0
     credentials = []
     try:
         for item in rows:
@@ -269,6 +272,40 @@ async def import_student_roster(
             if existing and existing.registered_user_id is not None and user and existing.registered_user_id != user.id:
                 raise HTTPException(status_code=409, detail=f'Roster NIM {item["nim"]} sudah terkait dengan akun lain.')
 
+            if registration_mode == 'self_registration':
+                if user or (existing and existing.registered_user_id is not None):
+                    raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah terhubung dengan akun; data kelayakan tidak dapat mengambil alih akun.')
+                if existing and existing.registration_mode == 'admin_created':
+                    raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah tercatat sebagai mahasiswa reguler.')
+                if existing:
+                    if (_roster_name(existing.full_name) != _roster_name(item['full_name'])
+                            or normalize_program_name(existing.program_study) != item['program_study']
+                            or existing.angkatan != item['angkatan']):
+                        raise HTTPException(status_code=409, detail=f'Data roster NIM {item["nim"]} berbeda; periksa identitas melalui Admin.')
+                else:
+                    existing = StudentRosterEntry(
+                        nim=item['nim'], full_name=item['full_name'], program_study=item['program_study'],
+                        angkatan=item['angkatan'], is_active=True, imported_by=current_user.id,
+                        imported_at=now,
+                    )
+                    db.add(existing)
+                    created_roster += 1
+                existing.registration_mode = 'self_registration'
+                existing.student_type = 'continuing_study'
+                existing.self_registration_eligible = True
+                existing.academic_status = 'eligible'
+                existing.registration_source = 'admin_import'
+                existing.verified_at = now
+                existing.is_active = True
+                existing.imported_by = current_user.id
+                existing.imported_at = now
+                existing.registration_code_hash = None
+                existing.registration_code_expires_at = None
+                eligible_count += 1
+                continue
+
+            if existing and existing.registration_mode == 'self_registration' and existing.registered_user_id is None:
+                raise HTTPException(status_code=409, detail=f'NIM {item["nim"]} sudah masuk roster kelayakan lanjut studi.')
             if not user:
                 username = item['nim']
                 username_conflict = db.query(User).filter(
@@ -312,19 +349,6 @@ async def import_student_roster(
                 })
             else:
                 already_registered += 1
-                if existing is None or existing.registered_user_id is None:
-                    # Legacy self-registered accounts have no verified roster link. Rotate
-                    # their credential before attaching the official student identity.
-                    temporary_password = secrets.token_urlsafe(12)
-                    user.password_hash = get_password_hash(temporary_password)
-                    user.token_version += 1
-                    reset_legacy_accounts += 1
-                    credentials.append({
-                        'nim': user.nim,
-                        'full_name': user.full_name,
-                        'username': user.username or user.nim,
-                        'temporary_password': temporary_password,
-                    })
 
             if existing:
                 if existing.registered_user_id is not None and existing.registered_user_id != user.id:
@@ -359,12 +383,18 @@ async def import_student_roster(
             existing.registration_code_expires_at = None
             existing.registered_user_id = user.id
             existing.registered_at = existing.registered_at or now
+            existing.registration_mode = 'admin_created'
+            existing.student_type = 'regular'
+            existing.self_registration_eligible = False
+            existing.academic_status = 'enrolled'
+            existing.verified_at = existing.verified_at or now
+            existing.registration_source = 'admin_import'
 
         db.flush()
         write_audit(
             db,
             current_user,
-            'student_roster_imported_accounts_created',
+            'student_roster_imported',
             'student_roster',
             'batch',
             None,
@@ -373,7 +403,7 @@ async def import_student_roster(
                 'created_roster': created_roster,
                 'updated_roster': updated_roster,
                 'created_accounts': created_accounts,
-                'reset_legacy_accounts': reset_legacy_accounts,
+                'self_registration_eligible': eligible_count,
                 'already_registered': already_registered,
             },
         )
@@ -399,7 +429,7 @@ async def import_student_roster(
             'created': created_roster,
             'updated': updated_roster,
             'created_accounts': created_accounts,
-            'reset_legacy_accounts': reset_legacy_accounts,
+            'self_registration_eligible': eligible_count,
             'already_registered': already_registered,
             'total_active': active_count,
             'registered': registered_count,
