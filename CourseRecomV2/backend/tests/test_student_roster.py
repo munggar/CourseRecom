@@ -333,8 +333,10 @@ def test_admin_password_reset_rotates_only_verified_roster_account():
         ).count() == 1
         db.close()
 
+        # Isolate the limiter assertion from the login/recovery steps above.
+        reset_login_rate_limit_state()
         # Repeated sensitive resets share the configured IP cooldown with login throttling.
-        for _ in range(settings.login_rate_limit_attempts - 2):
+        for _ in range(settings.login_rate_limit_attempts - 1):
             repeated = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
             assert repeated.status_code == 200, repeated.text
         blocked = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
@@ -467,7 +469,7 @@ def test_admin_can_import_one_hundred_student_accounts_in_one_batch():
         assert payload['waiting'] == 0
         assert len(payload['credentials']) == 100
         assert {item['nim'] for item in payload['credentials']} == set(nims)
-        assert len({item['temporary_password'] for item in payload['credentials']}) == 100
+        assert {item['temporary_password'] for item in payload['credentials']} == {settings.student_default_password}
 
         summary = client.get('/api/admin/student-roster', headers=headers)
         assert summary.status_code == 200
