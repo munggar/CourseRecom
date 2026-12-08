@@ -417,9 +417,10 @@ function App() {
         throw new Error('File dari server bukan PDF yang valid. Silakan coba kembali atau hubungi admin prodi.');
       }
 
-      const previewUrl = URL.createObjectURL(blob);
+      // The PDF is embedded from the same-origin API endpoint. Its response
+      // explicitly permits same-origin framing while the app keeps blob: disabled.
       setOfficialKrsPreviewPlanId(planId);
-      setOfficialKrsPreviewUrl(previewUrl);
+      setOfficialKrsPreviewUrl(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi`);
     } finally {
       setOfficialKrsPreviewBusy(false);
       window.dispatchEvent(new Event('courserecom:request-end'));
@@ -486,7 +487,6 @@ function App() {
     window.addEventListener('keydown', closeOnEscape);
     return () => {
       window.removeEventListener('keydown', closeOnEscape);
-      URL.revokeObjectURL(officialKrsPreviewUrl);
     };
   }, [officialKrsPreviewUrl]);
 
