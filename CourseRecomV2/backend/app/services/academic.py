@@ -30,6 +30,7 @@ def validate_course_selection(
     semester: int,
     class_selections: Mapping[str, int] | None = None,
     allow_missing_classes: bool = False,
+    precomputed_result: dict | None = None,
 ) -> list[dict]:
     codes = [code.strip().upper() for code in course_codes]
     if not codes:
@@ -37,7 +38,9 @@ def validate_course_selection(
     if len(codes) != len(set(codes)):
         raise ValueError('Mata kuliah duplikat tidak diperbolehkan.')
 
-    result = build_recommendation_result(db, student)
+    # Reuse a recommendation snapshot when the caller already built it.
+    # Draft autosaves use this to avoid repeating the expensive recommendation calculation.
+    result = precomputed_result if precomputed_result is not None else build_recommendation_result(db, student)
     if result['status'] != 'ready':
         raise ValueError(result.get('message') or 'KHS terkonfirmasi diperlukan.')
     if result['target_semester'] != semester:
