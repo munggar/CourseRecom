@@ -92,7 +92,7 @@ async def add_security_headers(request: Request, call_next):
     connect_sources = "'self' " + ' '.join(sorted(allowed_origins))
     response.headers.setdefault(
         'Content-Security-Policy',
-        "default-src 'self'; object-src 'none'; frame-src 'self' blob:; base-uri 'self'; frame-ancestors 'none'; "
+        "default-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; frame-ancestors 'none'; "
         "script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
         "font-src 'self' data:; form-action 'self'; connect-src " + connect_sources,
     )
