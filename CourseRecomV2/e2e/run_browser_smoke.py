@@ -111,11 +111,25 @@ def run_browser_smoke() -> None:
                     page_errors: list[str] = []
                     page.on('pageerror', lambda error: page_errors.append(str(error)))
 
-                    # Admin journey: cookie login -> class schedule -> Excel import template.
+                    # Admin journey: cookie login -> skeleton data load -> class schedule -> Excel import template.
                     page.goto(FRONTEND_URL, wait_until='domcontentloaded')
+
+                    def delay_initial_admin_dashboard(route):
+                        time.sleep(0.8)
+                        route.continue_()
+
+                    page.route('**/api/admin/dashboard', delay_initial_admin_dashboard)
                     login(page, 'admin')
+                    page.locator('.page-skeleton').wait_for(state='visible', timeout=5000)
+                    assert page.locator('.page-skeleton .skeleton-shape').count() >= 5
+                    assert page.locator('.global-loading-overlay').count() == 0, (
+                        'The application must not display a blocking full-screen loading overlay.'
+                    )
+                    page.locator('.page-skeleton').wait_for(state='hidden', timeout=20000)
+                    page.unroute('**/api/admin/dashboard')
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Admin Prodi'
                     assert page.locator('footer').inner_text().endswith('Kelompok 2')
+                    assert page.locator('.global-loading-overlay').count() == 0
                     page_transition = page.locator('.page-transition')
                     page_transition.wait_for(state='visible', timeout=10000)
                     assert page_transition.evaluate(
