@@ -1333,7 +1333,9 @@ def download_official_krs(
             issued = None
     if issued:
         return Response(content=issued.content, media_type='application/pdf', headers={
-            'Content-Disposition': f'attachment; filename="KRS-{current_user.nim}-{plan.id}.pdf"',
+            'Content-Disposition': f'inline; filename="KRS-{current_user.nim}-{plan.id}.pdf"',
+            'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'",
+            'X-Frame-Options': 'SAMEORIGIN',
             'X-Document-SHA256': issued.sha256,
         })
 
@@ -1387,7 +1389,9 @@ def download_official_krs(
     write_audit(db, current_user, 'official_krs_issued', 'study_plan', plan.id, None, {'sha256': content_hash})
     db.commit()
     return Response(content=content, media_type='application/pdf', headers={
-        'Content-Disposition': f'attachment; filename="KRS-{current_user.nim}-{plan.id}.pdf"',
+        'Content-Disposition': f'inline; filename="KRS-{current_user.nim}-{plan.id}.pdf"',
+        'Content-Security-Policy': "default-src 'none'; frame-ancestors 'self'",
+        'X-Frame-Options': 'SAMEORIGIN',
         'X-Document-SHA256': content_hash,
     })
 
