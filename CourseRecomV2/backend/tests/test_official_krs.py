@@ -162,7 +162,7 @@ def test_old_official_krs_is_rejected_after_plan_changes():
     client = TestClient(app)
     session_token = create_access_token(student.nim, student.role, student.token_version or 0)
     official_pdf_response = client.get(
-        f'/api/mahasiswa/rencana-studi/{plan_id}/pdf-resmi',
+        f'/api/mahasiswa/rencana-studi/{plan_id}/pdf-resmi?inline=true',
         headers={'Authorization': f'Bearer {session_token}'},
     )
     assert official_pdf_response.status_code == 200
