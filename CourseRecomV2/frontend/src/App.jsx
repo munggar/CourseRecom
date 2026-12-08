@@ -391,7 +391,7 @@ function App() {
     setOfficialKrsPreviewBusy(true);
     window.dispatchEvent(new Event('courserecom:request-start'));
     try {
-      const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi`, {
+      const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`, {
         credentials: 'same-origin',
         headers: { Accept: 'application/pdf' },
       });
@@ -420,7 +420,7 @@ function App() {
       // The PDF is embedded from the same-origin API endpoint. Its response
       // explicitly permits same-origin framing while the app keeps blob: disabled.
       setOfficialKrsPreviewPlanId(planId);
-      setOfficialKrsPreviewUrl(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi`);
+      setOfficialKrsPreviewUrl(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`);
     } finally {
       setOfficialKrsPreviewBusy(false);
       window.dispatchEvent(new Event('courserecom:request-end'));
@@ -4457,7 +4457,7 @@ function App() {
                 <button className="btn outline" type="button" onClick={closeOfficialKrsPreview}>Tutup</button>
                 <a
                   className="btn primary"
-                  href={officialKrsPreviewUrl}
+                  href={`${API_BASE}/mahasiswa/rencana-studi/${officialKrsPreviewPlanId}/pdf-resmi`}
                   download={`KRS-${user?.nim || 'mahasiswa'}-${officialKrsPreviewPlanId || ''}.pdf`}
                 >
                   Unduh KRS
