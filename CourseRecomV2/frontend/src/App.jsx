@@ -179,20 +179,65 @@ async function apiRequest(path, options = {}) {
 
 
 
+function normalizeScheduleDay(value) {
+  const normalized = String(value || '')
+    .trim()
+    .toLocaleLowerCase('id-ID')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’']/g, '')
+    .replace(/\.$/, '');
+  const aliases = {
+    sen: 'senin', mon: 'senin', monday: 'senin',
+    sel: 'selasa', tue: 'selasa', tues: 'selasa', tuesday: 'selasa',
+    rab: 'rabu', wed: 'rabu', wednesday: 'rabu',
+    kam: 'kamis', thu: 'kamis', thur: 'kamis', thurs: 'kamis', thursday: 'kamis',
+    jum: 'jumat', fri: 'jumat', friday: 'jumat',
+    sab: 'sabtu', sat: 'sabtu', saturday: 'sabtu',
+    min: 'minggu', sun: 'minggu', sunday: 'minggu',
+  };
+  return aliases[normalized] || normalized;
+}
+
+function scheduleTimeToMinutes(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
 function parallelScheduleConflict(courseEntries) {
   const schedules = [];
   for (const course of courseEntries) {
-    if (!course.day || !course.start_time || !course.end_time) continue;
-    const start = Number(course.start_time.slice(0, 2)) * 60 + Number(course.start_time.slice(3, 5));
-    const end = Number(course.end_time.slice(0, 2)) * 60 + Number(course.end_time.slice(3, 5));
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    const day = normalizeScheduleDay(course.day);
+    const start = scheduleTimeToMinutes(course.start_time);
+    const end = scheduleTimeToMinutes(course.end_time);
+    if (!day || start === null || end === null || end <= start) continue;
     for (const previous of schedules) {
-      if (previous.day.trim().toLocaleLowerCase('id-ID') === course.day.trim().toLocaleLowerCase('id-ID')
-        && start < previous.end && previous.start < end) {
-        return { current: course.code, previous: previous.code };
+      if (previous.day === day && start < previous.end && previous.start < end) {
+        return {
+          current: course.code,
+          previous: previous.code,
+          day: course.day,
+          start_time: course.start_time,
+          end_time: course.end_time,
+          previous_day: previous.labelDay,
+          previous_start_time: previous.start_time,
+          previous_end_time: previous.end_time,
+        };
       }
     }
-    schedules.push({ code: course.code, day: course.day, start, end });
+    schedules.push({
+      code: course.code,
+      day,
+      labelDay: course.day,
+      start,
+      end,
+      start_time: course.start_time,
+      end_time: course.end_time,
+    });
   }
   return null;
 }
@@ -277,8 +322,11 @@ function App() {
   const hasPendingStudentPlan = studyPlans.some((plan) => plan.status === 'pending');
   const [studyPlanBusy, setStudyPlanBusy] = useState(false);
   const [draftSaveStatus, setDraftSaveStatus] = useState('idle');
+  const [draftScheduleWarning, setDraftScheduleWarning] = useState('');
   const studyPlanSubmissionRef = useRef(false);
   const draftSaveTimerRef = useRef(null);
+  const draftSaveQueueRef = useRef(Promise.resolve());
+  const draftSaveRevisionRef = useRef(0);
   const [reviewNotes, setReviewNotes] = useState({});
   const [reviewRejectedCourses, setReviewRejectedCourses] = useState({});
   const [courseList, setCourseList] = useState([]);
@@ -1072,20 +1120,37 @@ function App() {
     const selectedClasses = Object.fromEntries(draftCourses.filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
     const savedClasses = Object.fromEntries((existingDraft?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)]));
     if (existingDraft && JSON.stringify(selectedCodes) === JSON.stringify(savedCodes) && JSON.stringify(selectedClasses) === JSON.stringify(savedClasses)) return undefined;
+
+    const saveRevision = ++draftSaveRevisionRef.current;
+    const savePayload = {
+      course_codes: draftCourses.map((course) => course.code),
+      class_selections: selectedClasses,
+    };
     window.clearTimeout(draftSaveTimerRef.current);
-    draftSaveTimerRef.current = window.setTimeout(async () => {
-      setDraftSaveStatus('saving');
-      try {
-        const saved = await apiRequest('/mahasiswa/rencana-studi/draft', {
-          method: 'PUT',
-          body: JSON.stringify({ course_codes: draftCourses.map((course) => course.code), class_selections: selectedClasses }),
-        });
-        setStudyPlans((previous) => [saved, ...previous.filter((plan) => plan.id !== saved.id)]);
-        setDraftSaveStatus('saved');
-      } catch (error) {
-        console.error('Study plan draft save failed', error);
-        setDraftSaveStatus('error');
-      }
+    draftSaveTimerRef.current = window.setTimeout(() => {
+      const persistDraft = async () => {
+        if (saveRevision !== draftSaveRevisionRef.current) return;
+        setDraftSaveStatus('saving');
+        try {
+          const saved = await apiRequest('/mahasiswa/rencana-studi/draft', {
+            method: 'PUT',
+            body: JSON.stringify(savePayload),
+            // Autosave is a background operation; its inline status is enough.
+            suppressLoader: true,
+          });
+          if (saveRevision !== draftSaveRevisionRef.current) return;
+          setStudyPlans((previous) => [saved, ...previous.filter((plan) => plan.id !== saved.id)]);
+          setDraftSaveStatus('saved');
+        } catch (error) {
+          if (saveRevision !== draftSaveRevisionRef.current) return;
+          console.error('Study plan draft save failed', error);
+          setDraftSaveStatus('error');
+        }
+      };
+      // Keep autosaves in order so a slower older request cannot overwrite a newer selection.
+      draftSaveQueueRef.current = draftSaveQueueRef.current
+        .catch(() => undefined)
+        .then(persistDraft);
     }, 700);
     return () => window.clearTimeout(draftSaveTimerRef.current);
   }, [draftCourses, recommendationResult.status, recommendationResult.target_semester, studyPlanBusy, studyPlans, user]);
@@ -1724,9 +1789,14 @@ function App() {
     });
     const conflict = parallelScheduleConflict(nextDraft);
     if (conflict) {
-      pushToast(`Jadwal kelas ${conflict.current} berbenturan dengan ${conflict.previous}. Pilih kelas dengan waktu berbeda.`, 'warning');
+      const currentSchedule = `${conflict.day} ${conflict.start_time}-${conflict.end_time}`;
+      const previousSchedule = `${conflict.previous_day} ${conflict.previous_start_time}-${conflict.previous_end_time}`;
+      const message = `Jadwal ${conflict.current} (${currentSchedule}) bertabrakan dengan ${conflict.previous} (${previousSchedule}). Pilihan kelas tidak diterapkan.`;
+      setDraftScheduleWarning(message);
+      pushToast(message, 'warning');
       return;
     }
+    setDraftScheduleWarning('');
     setDraftCourses(nextDraft);
   };
 
@@ -2161,6 +2231,7 @@ function App() {
       pushToast('KRS sudah disetujui dan tidak dapat diubah.', 'warning');
       return;
     }
+    setDraftScheduleWarning('');
     setDraftCourses((previousDraft) => previousDraft.filter((item) => item.code !== courseCode));
   };
 
@@ -2169,6 +2240,7 @@ function App() {
       pushToast('KRS sudah disetujui dan tidak dapat diubah.', 'warning');
       return;
     }
+    setDraftScheduleWarning('');
     setDraftCourses((currentDraft) => currentDraft.filter(isMandatoryCourse));
   };
 
@@ -3274,6 +3346,12 @@ function App() {
             <h4>Draft KRS saat ini</h4>
             {mandatoryRecommendations.length > 0 && !approvedStudyPlan && (
               <p className="muted">Mata kuliah wajib semester ini sudah dimasukkan otomatis dan terkunci. Total SKS draft sudah menghitung mata kuliah wajib tersebut.</p>
+            )}
+            {draftScheduleWarning && (
+              <div className="notice draft-schedule-warning" role="alert">
+                <AlertCircle size={18} aria-hidden="true" />
+                <span>{draftScheduleWarning}</span>
+              </div>
             )}
             {draftCourses.length === 0 ? (
               <p className="muted">Belum ada mata kuliah yang dipilih.</p>
