@@ -393,15 +393,31 @@ function App() {
     try {
       const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi`, {
         credentials: 'same-origin',
+        headers: { Accept: 'application/pdf' },
       });
       expireSessionOnUnauthorized(response);
-      if (!response.ok) throw new Error('PDF resmi belum tersedia atau KRS belum disetujui.');
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/pdf')) {
-        throw new Error('Respons server bukan dokumen PDF.');
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const payload = await response.json();
+          detail = payload?.detail || payload?.message || '';
+        } catch {
+          // Keep the friendly fallback when the API does not return JSON.
+        }
+        throw new Error(detail || 'PDF resmi belum tersedia atau KRS belum disetujui.');
       }
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/pdf')) {
+        throw new Error('Server tidak mengembalikan dokumen PDF. Muat ulang halaman dan coba kembali.');
+      }
+
       const blob = await response.blob();
-      const previewUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      const pdfSignature = await blob.slice(0, 5).text();
+      if (blob.size < 8 || pdfSignature !== '%PDF-') {
+        throw new Error('File dari server bukan PDF yang valid. Silakan coba kembali atau hubungi admin prodi.');
+      }
+
+      const previewUrl = URL.createObjectURL(blob);
       setOfficialKrsPreviewPlanId(planId);
       setOfficialKrsPreviewUrl(previewUrl);
     } finally {
@@ -4363,7 +4379,11 @@ function App() {
           ))}
           <button className="logout-button" type="button" onClick={logout}><LogOut size={18} aria-hidden="true" /><span>Keluar</span></button>
         </aside>
-        <main className="content">{pageContent}</main>
+        <main className="content">
+          <div className="page-transition" key={view}>
+            {pageContent}
+          </div>
+        </main>
       </div>
       {showPasswordSuggestion && user?.role === 'mahasiswa' && (
         <div className="password-suggestion-overlay" role="presentation">
