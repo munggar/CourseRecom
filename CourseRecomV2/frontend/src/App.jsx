@@ -137,43 +137,39 @@ async function apiRequest(path, options = {}) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const { suppressLoader = false, ...requestOptions } = options;
-  if (!suppressLoader) window.dispatchEvent(new Event('courserecom:request-start'));
-  try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...requestOptions,
-      credentials: 'same-origin',
-      headers,
-    });
-    expireSessionOnUnauthorized(response, path);
+  const requestOptions = { ...options };
+  delete requestOptions.suppressLoader;
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...requestOptions,
+    credentials: 'same-origin',
+    headers,
+  });
+  expireSessionOnUnauthorized(response, path);
 
-    const contentType = response.headers.get('content-type') || '';
-    const responseText = response.status === 204 ? '' : await response.text();
-    const data = responseText
-      ? contentType.includes('application/json')
-        ? JSON.parse(responseText)
-        : responseText
-      : null;
+  const contentType = response.headers.get('content-type') || '';
+  const responseText = response.status === 204 ? '' : await response.text();
+  const data = responseText
+    ? contentType.includes('application/json')
+      ? JSON.parse(responseText)
+      : responseText
+    : null;
 
-    if (!response.ok) {
-      const detail = data && typeof data === 'object' ? data.detail : null;
-      const message = Array.isArray(detail)
-        ? detail.map((issue) => {
-          if (typeof issue === 'string') return issue;
-          if (!issue || typeof issue !== 'object') return '';
-          const field = Array.isArray(issue.loc) ? issue.loc.at(-1) : '';
-          return [field, issue.msg].filter(Boolean).join(': ') || JSON.stringify(issue);
-        }).filter(Boolean).join(' ')
-        : detail && typeof detail === 'object'
-          ? detail.msg || JSON.stringify(detail)
-          : detail || (typeof data === 'object' && data !== null ? data.message : data) || 'Permintaan gagal';
-      throw new Error(message);
-    }
-
-    return data;
-  } finally {
-    if (!suppressLoader) window.dispatchEvent(new Event('courserecom:request-end'));
+  if (!response.ok) {
+    const detail = data && typeof data === 'object' ? data.detail : null;
+    const message = Array.isArray(detail)
+      ? detail.map((issue) => {
+        if (typeof issue === 'string') return issue;
+        if (!issue || typeof issue !== 'object') return '';
+        const field = Array.isArray(issue.loc) ? issue.loc.at(-1) : '';
+        return [field, issue.msg].filter(Boolean).join(': ') || JSON.stringify(issue);
+      }).filter(Boolean).join(' ')
+      : detail && typeof detail === 'object'
+        ? detail.msg || JSON.stringify(detail)
+        : detail || (typeof data === 'object' && data !== null ? data.message : data) || 'Permintaan gagal';
+    throw new Error(message);
   }
+
+  return data;
 }
 
 
@@ -242,8 +238,110 @@ function parallelScheduleConflict(courseEntries) {
   return null;
 }
 
+function SkeletonShape({ className = '' }) {
+  return <span className={`skeleton-shape ${className}`} aria-hidden="true" />;
+}
+
+function PageSkeleton({ variant = 'content' }) {
+  const login = variant === 'login';
+  const dashboard = variant === 'dashboard';
+  const table = ['roster', 'riwayat', 'riwayat-pa', 'kelas', 'akun-dosen', 'admin', 'kurikulum'].includes(variant);
+  const form = ['khs', 'profil', 'minat'].includes(variant);
+  const pageLabel = login ? 'sesi' : variant === 'content' ? 'halaman' : variant;
+
+  if (login) {
+    return (
+      <section className="login-skeleton" role="status" aria-label="Memulihkan sesi">
+        <span className="sr-only">Memeriksa sesi masuk Anda.</span>
+        <div className="login-skeleton-brand" aria-hidden="true">
+          <SkeletonShape className="skeleton-logo" />
+          <SkeletonShape className="skeleton-title" />
+          <SkeletonShape className="skeleton-copy" />
+        </div>
+        <div className="login-skeleton-form" aria-hidden="true">
+          <SkeletonShape className="skeleton-field" />
+          <SkeletonShape className="skeleton-field" />
+          <SkeletonShape className="skeleton-button" />
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className={`page-skeleton page-skeleton-${dashboard ? 'dashboard' : table ? 'table' : form ? 'form' : 'content'}`} role="status" aria-label={`Memuat ${pageLabel}`}>
+      <span className="sr-only">Memuat konten {pageLabel}.</span>
+      <div className="skeleton-heading" aria-hidden="true">
+        <SkeletonShape className="skeleton-title" />
+        <SkeletonShape className="skeleton-copy" />
+      </div>
+      {dashboard ? (
+        <>
+          <div className="skeleton-stats" aria-hidden="true">
+            {[0, 1, 2, 3].map((item) => (
+              <div className="skeleton-stat" key={item}>
+                <SkeletonShape className="skeleton-copy-short" />
+                <SkeletonShape className="skeleton-number" />
+              </div>
+            ))}
+          </div>
+          <div className="skeleton-dashboard-grid" aria-hidden="true">
+            <div className="skeleton-panel">
+              <SkeletonShape className="skeleton-subtitle" />
+              <SkeletonShape className="skeleton-chart" />
+              <SkeletonShape className="skeleton-copy" />
+            </div>
+            <div className="skeleton-panel">
+              <SkeletonShape className="skeleton-subtitle" />
+              {[0, 1, 2, 3].map((item) => <SkeletonShape className="skeleton-row" key={item} />)}
+            </div>
+          </div>
+        </>
+      ) : table ? (
+        <>
+          <div className="skeleton-toolbar" aria-hidden="true">
+            <SkeletonShape className="skeleton-control" />
+            <SkeletonShape className="skeleton-button" />
+          </div>
+          <div className="skeleton-table" aria-hidden="true">
+            <SkeletonShape className="skeleton-table-head" />
+            {[0, 1, 2, 3, 4, 5, 6].map((item) => <SkeletonShape className="skeleton-table-row" key={item} />)}
+          </div>
+        </>
+      ) : form ? (
+        <>
+          <div className="skeleton-panel" aria-hidden="true">
+            <SkeletonShape className="skeleton-subtitle" />
+            <div className="skeleton-form-grid">
+              {[0, 1, 2, 3, 4, 5].map((item) => (
+                <div className="skeleton-form-field" key={item}>
+                  <SkeletonShape className="skeleton-copy-short" />
+                  <SkeletonShape className="skeleton-field" />
+                </div>
+              ))}
+            </div>
+            <SkeletonShape className="skeleton-button" />
+          </div>
+        </>
+      ) : (
+        <div className="skeleton-content-grid" aria-hidden="true">
+          {[0, 1, 2].map((item) => (
+            <div className="skeleton-panel" key={item}>
+              <SkeletonShape className="skeleton-subtitle" />
+              <SkeletonShape className="skeleton-copy" />
+              <SkeletonShape className="skeleton-row" />
+              <SkeletonShape className="skeleton-row" />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const [user, setUser] = useState(null);
+  const [sessionRestoring, setSessionRestoring] = useState(true);
+  const [dashboardDataLoaded, setDashboardDataLoaded] = useState(false);
   const [view, setView] = useState('dashboard');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
@@ -314,6 +412,7 @@ function App() {
     ), null, 2),
   });
   const [accountBusyNim, setAccountBusyNim] = useState('');
+  const [accountProfileLoading, setAccountProfileLoading] = useState(false);
   const [studyPlans, setStudyPlans] = useState([]);
   const [kprsRequests, setKprsRequests] = useState([]);
   const [menteeKprsRequests, setMenteeKprsRequests] = useState([]);
@@ -339,6 +438,7 @@ function App() {
   const [classImportResult, setClassImportResult] = useState(null);
   const [classImportErrors, setClassImportErrors] = useState([]);
   const [studentRosterStats, setStudentRosterStats] = useState(null);
+  const [studentRosterStatsLoaded, setStudentRosterStatsLoaded] = useState(false);
   const [studentRosterFile, setStudentRosterFile] = useState(null);
   const [studentRosterFileKey, setStudentRosterFileKey] = useState(0);
   const [studentRosterBusy, setStudentRosterBusy] = useState(false);
@@ -367,7 +467,6 @@ function App() {
     capacity: 40,
   });
   const [loading, setLoading] = useState(false);
-  const [pendingRequests, setPendingRequests] = useState(0);
   const [loginError, setLoginError] = useState('');
   const [profileDraft, setProfileDraft] = useState('Kecerdasan Bisnis');
   const [accountProfileDraft, setAccountProfileDraft] = useState({
@@ -389,24 +488,39 @@ function App() {
   const [officialKrsPreviewBusy, setOfficialKrsPreviewBusy] = useState(false);
   const previewOfficialKrs = useCallback(async (planId) => {
     setOfficialKrsPreviewBusy(true);
-    window.dispatchEvent(new Event('courserecom:request-start'));
     try {
-      const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi`, {
+      const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`, {
         credentials: 'same-origin',
+        headers: { Accept: 'application/pdf' },
       });
       expireSessionOnUnauthorized(response);
-      if (!response.ok) throw new Error('PDF resmi belum tersedia atau KRS belum disetujui.');
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/pdf')) {
-        throw new Error('Respons server bukan dokumen PDF.');
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const payload = await response.json();
+          detail = payload?.detail || payload?.message || '';
+        } catch {
+          // Keep the friendly fallback when the API does not return JSON.
+        }
+        throw new Error(detail || 'PDF resmi belum tersedia atau KRS belum disetujui.');
       }
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/pdf')) {
+        throw new Error('Server tidak mengembalikan dokumen PDF. Muat ulang halaman dan coba kembali.');
+      }
+
       const blob = await response.blob();
-      const previewUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      const pdfSignature = await blob.slice(0, 5).text();
+      if (blob.size < 8 || pdfSignature !== '%PDF-') {
+        throw new Error('File dari server bukan PDF yang valid. Silakan coba kembali atau hubungi admin prodi.');
+      }
+
+      // The PDF is embedded from the same-origin API endpoint. Its response
+      // explicitly permits same-origin framing while the app keeps blob: disabled.
       setOfficialKrsPreviewPlanId(planId);
-      setOfficialKrsPreviewUrl(previewUrl);
+      setOfficialKrsPreviewUrl(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`);
     } finally {
       setOfficialKrsPreviewBusy(false);
-      window.dispatchEvent(new Event('courserecom:request-end'));
     }
   }, []);
   const [toasts, setToasts] = useState([]);
@@ -470,7 +584,6 @@ function App() {
     window.addEventListener('keydown', closeOnEscape);
     return () => {
       window.removeEventListener('keydown', closeOnEscape);
-      URL.revokeObjectURL(officialKrsPreviewUrl);
     };
   }, [officialKrsPreviewUrl]);
 
@@ -493,22 +606,12 @@ function App() {
     const handleExpiredSession = () => {
       setStudentCredentials([]);
       setUser(null);
+      setDashboardDataLoaded(false);
       setLoginError('Sesi telah berakhir. Silakan masuk kembali.');
       setLoading(false);
     };
     window.addEventListener('courserecom:session-expired', handleExpiredSession);
     return () => window.removeEventListener('courserecom:session-expired', handleExpiredSession);
-  }, []);
-
-  useEffect(() => {
-    const onRequestStart = () => setPendingRequests((count) => count + 1);
-    const onRequestEnd = () => setPendingRequests((count) => Math.max(0, count - 1));
-    window.addEventListener('courserecom:request-start', onRequestStart);
-    window.addEventListener('courserecom:request-end', onRequestEnd);
-    return () => {
-      window.removeEventListener('courserecom:request-start', onRequestStart);
-      window.removeEventListener('courserecom:request-end', onRequestEnd);
-    };
   }, []);
 
   const [storedDraftCourses, setDraftCourses] = useState(() => {
@@ -546,11 +649,13 @@ function App() {
   useEffect(() => {
     if (user?.role !== 'admin' || view !== 'roster') return undefined;
     let active = true;
+    setStudentRosterStatsLoaded(false);
     apiRequest('/admin/student-roster', { suppressLoader: true })
       .then((result) => { if (active) setStudentRosterStats(result); })
       .catch((error) => {
         if (active) pushToast(error.message || 'Ringkasan roster mahasiswa gagal dimuat.', 'error');
-      });
+      })
+      .finally(() => { if (active) setStudentRosterStatsLoaded(true); });
     return () => { active = false; };
   }, [user?.role, view, pushToast]);
 
@@ -687,6 +792,8 @@ function App() {
       } catch (error) {
         localStorage.removeItem('courseRecomToken');
         if (!cancelled) setLoginError(error.message || 'Sesi sebelumnya tidak dapat dipulihkan. Silakan masuk kembali.');
+      } finally {
+        if (!cancelled) setSessionRestoring(false);
       }
     };
 
@@ -713,6 +820,7 @@ function App() {
     }
 
     const loadDashboardData = async () => {
+      setDashboardDataLoaded(false);
       try {
         if (user.role === 'mahasiswa') {
           const [profileData, recommendationData, khsDocuments, plans, kprs] = await Promise.all([
@@ -798,6 +906,8 @@ function App() {
       } catch (error) {
         console.error('Dashboard data fetch failed', error);
         if (!cancelled) setActionMessage(error.message || 'Data dashboard gagal dimuat.');
+      } finally {
+        if (!cancelled) setDashboardDataLoaded(true);
       }
     };
 
@@ -857,6 +967,7 @@ function App() {
       });
 
       const me = await apiRequest('/auth/me');
+      setDashboardDataLoaded(false);
       setUser(me);
       setShowPasswordSuggestion(authResult?.password_change_recommended === true);
       setProfile(null);
@@ -910,16 +1021,21 @@ function App() {
   };
 
   const loadAccountProfile = async () => {
-    const account = await apiRequest('/auth/profile');
-    setAccountProfileDraft({
-      full_name: account.full_name || '',
-      email: account.email || '',
-      username: account.username || account.nim || '',
-      phone_number: account.phone_number || '',
-      program_study: account.program_study || '',
-      angkatan: account.angkatan || '',
-    });
-    setPasswordDraft({ current_password: '', new_password: '', confirmation: '' });
+    setAccountProfileLoading(true);
+    try {
+      const account = await apiRequest('/auth/profile');
+      setAccountProfileDraft({
+        full_name: account.full_name || '',
+        email: account.email || '',
+        username: account.username || account.nim || '',
+        phone_number: account.phone_number || '',
+        program_study: account.program_study || '',
+        angkatan: account.angkatan || '',
+      });
+      setPasswordDraft({ current_password: '', new_password: '', confirmation: '' });
+    } finally {
+      setAccountProfileLoading(false);
+    }
   };
 
   const saveAccountProfile = async () => {
@@ -1061,6 +1177,7 @@ function App() {
     }
     localStorage.removeItem('courseRecomDraft');
     setDraftCourses([]);
+    setDashboardDataLoaded(false);
     setUser(null);
     setShowPasswordSuggestion(false);
     setProfile(null);
@@ -2133,7 +2250,6 @@ function App() {
   };
 
   const dashboardProfile = profile || user;
-  const curriculumLoading = user?.role === 'mahasiswa' && !curriculumLoaded;
   const totalDraftSks = draftCourses.reduce((total, course) => total + Number(course.sks || 0), 0);
   const studentIpk = profile?.ipk ?? user?.ipk;
   const kuotaSks = studentIpk == null ? 20 : studentIpk >= 3.35 ? 24 : studentIpk >= 3 ? 22 : 20;
@@ -2384,10 +2500,7 @@ function App() {
           <h2>Kurikulum Program Studi</h2>
           <p className="muted">Daftar mata kuliah semester 1–8 beserta bobot SKS, kategori, prasyarat, dan keterangannya. Halaman ini hanya untuk melihat informasi kurikulum.</p>
           {curriculumError && <div className="error-notice" role="alert">{curriculumError}</div>}
-          {curriculumLoading ? (
-            <p className="muted" role="status">Memuat data kurikulum...</p>
-          ) : (
-            <>
+          <>
               <div className="stat-grid">
                 <div className="stat"><small>Jumlah mata kuliah</small><strong>{curriculumCourses.length}</strong></div>
                 <div className="stat"><small>Total beban SKS katalog</small><strong>{totalCurriculumSks} SKS</strong></div>
@@ -2437,8 +2550,7 @@ function App() {
                   ) : <p className="muted">Belum ada mata kuliah yang tercatat untuk semester ini.</p>}
                 </section>
               ))}
-            </>
-          )}
+          </>
         </div>
       );
     }
@@ -4246,9 +4358,33 @@ function App() {
     return null;
   })();
 
+  const pageSkeletonVariant = !dashboardDataLoaded
+    ? view
+    : user?.role === 'mahasiswa'
+      && view === 'dashboard'
+      && recommendationResult.status === 'ready'
+      && Boolean(recommendationResult.target_semester)
+      && !studentClassesLoaded
+      ? 'dashboard'
+      : user?.role === 'mahasiswa' && view === 'kurikulum' && !curriculumLoaded
+        ? 'kurikulum'
+        : user?.role === 'admin' && view === 'roster' && !studentRosterStatsLoaded
+          ? 'roster'
+          : view === 'profil' && accountProfileLoading
+            ? 'profil'
+            : null;
+
   const userLabel = user?.role === 'mahasiswa'
     ? 'Dashboard Mahasiswa'
     : user?.role === 'dosen' ? 'Dashboard Dosen PA' : 'Dashboard Admin Prodi';
+
+  if (!user && sessionRestoring) {
+    return (
+      <div className="app-shell login-bootstrap-shell">
+        <PageSkeleton variant="login" />
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -4256,15 +4392,6 @@ function App() {
         <div className="toast-viewport" aria-live="polite">
           {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />)}
         </div>
-        {(pendingRequests > 0 || loading) && (
-          <div className="global-loading-overlay" role="status" aria-live="polite" aria-label="Aplikasi sedang memproses">
-            <div className="global-loading-card">
-              <span className="global-loading-spinner" aria-hidden="true" />
-              <strong>CourseRecom</strong>
-              <span>Memproses permintaan, mohon tunggu...</span>
-            </div>
-          </div>
-        )}
         <div className="login-box">
           <div className="login-brand-block">
             <img src="/logo.png" alt="CourseRecom logo" style={{ width: 88, height: 88 }} />
@@ -4363,7 +4490,13 @@ function App() {
           ))}
           <button className="logout-button" type="button" onClick={logout}><LogOut size={18} aria-hidden="true" /><span>Keluar</span></button>
         </aside>
-        <main className="content">{pageContent}</main>
+        <main className="content">
+          <div className="page-transition" key={view}>
+            {pageSkeletonVariant ? (
+              <PageSkeleton variant={pageSkeletonVariant} />
+            ) : pageContent}
+          </div>
+        </main>
       </div>
       {showPasswordSuggestion && user?.role === 'mahasiswa' && (
         <div className="password-suggestion-overlay" role="presentation">
@@ -4437,7 +4570,7 @@ function App() {
                 <button className="btn outline" type="button" onClick={closeOfficialKrsPreview}>Tutup</button>
                 <a
                   className="btn primary"
-                  href={officialKrsPreviewUrl}
+                  href={`${API_BASE}/mahasiswa/rencana-studi/${officialKrsPreviewPlanId}/pdf-resmi`}
                   download={`KRS-${user?.nim || 'mahasiswa'}-${officialKrsPreviewPlanId || ''}.pdf`}
                 >
                   Unduh KRS
@@ -4450,15 +4583,6 @@ function App() {
       <div className="toast-viewport" aria-live="polite">
         {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />)}
       </div>
-      {(pendingRequests > 0 || loading || khsBusy || studyPlanBusy || lecturerBusy || Boolean(accountBusyNim) || Boolean(courseBusyCode)) && (
-        <div className="global-loading-overlay" role="status" aria-live="polite" aria-label="Aplikasi sedang memproses">
-          <div className="global-loading-card">
-            <span className="global-loading-spinner" aria-hidden="true" />
-            <strong>CourseRecom</strong>
-            <span>Memproses permintaan, mohon tunggu...</span>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

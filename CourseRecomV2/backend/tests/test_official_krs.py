@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.database import SessionLocal
-from app.deps import get_password_hash
+from app.deps import create_access_token, get_password_hash
 from app.main import app
 from app.models import OfficialKrsDocument, StudyPlan, User
 from app.services.official_krs import (
@@ -160,6 +160,20 @@ def test_old_official_krs_is_rejected_after_plan_changes():
     db.commit()
 
     client = TestClient(app)
+    session_token = create_access_token(student.nim, student.role, student.token_version or 0)
+    official_pdf_response = client.get(
+        f'/api/mahasiswa/rencana-studi/{plan_id}/pdf-resmi?inline=true',
+        headers={'Authorization': f'Bearer {session_token}'},
+    )
+    assert official_pdf_response.status_code == 200
+    assert official_pdf_response.headers['content-type'].startswith('application/pdf')
+    assert official_pdf_response.headers['content-disposition'].startswith('inline;')
+    assert official_pdf_response.headers['content-security-policy'] == (
+        "default-src 'none'; frame-ancestors 'self'"
+    )
+    assert official_pdf_response.headers['x-frame-options'] == 'SAMEORIGIN'
+    assert official_pdf_response.content.startswith(b'%PDF-')
+
     browser_page = client.get(
         f'/api/krs/verify/{token}',
         headers={'Accept': 'text/html'},
