@@ -137,7 +137,8 @@ async function apiRequest(path, options = {}) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const { suppressLoader: _suppressLoader = false, ...requestOptions } = options;
+  const requestOptions = { ...options };
+  delete requestOptions.suppressLoader;
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       ...requestOptions,
