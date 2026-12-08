@@ -607,6 +607,7 @@ function App() {
     const handleExpiredSession = () => {
       setStudentCredentials([]);
       setUser(null);
+      setDashboardDataLoaded(false);
       setLoginError('Sesi telah berakhir. Silakan masuk kembali.');
       setLoading(false);
     };
@@ -649,11 +650,13 @@ function App() {
   useEffect(() => {
     if (user?.role !== 'admin' || view !== 'roster') return undefined;
     let active = true;
+    setStudentRosterStatsLoaded(false);
     apiRequest('/admin/student-roster', { suppressLoader: true })
       .then((result) => { if (active) setStudentRosterStats(result); })
       .catch((error) => {
         if (active) pushToast(error.message || 'Ringkasan roster mahasiswa gagal dimuat.', 'error');
-      });
+      })
+      .finally(() => { if (active) setStudentRosterStatsLoaded(true); });
     return () => { active = false; };
   }, [user?.role, view, pushToast]);
 
@@ -790,6 +793,8 @@ function App() {
       } catch (error) {
         localStorage.removeItem('courseRecomToken');
         if (!cancelled) setLoginError(error.message || 'Sesi sebelumnya tidak dapat dipulihkan. Silakan masuk kembali.');
+      } finally {
+        if (!cancelled) setSessionRestoring(false);
       }
     };
 
@@ -816,6 +821,7 @@ function App() {
     }
 
     const loadDashboardData = async () => {
+      setDashboardDataLoaded(false);
       try {
         if (user.role === 'mahasiswa') {
           const [profileData, recommendationData, khsDocuments, plans, kprs] = await Promise.all([
@@ -901,6 +907,8 @@ function App() {
       } catch (error) {
         console.error('Dashboard data fetch failed', error);
         if (!cancelled) setActionMessage(error.message || 'Data dashboard gagal dimuat.');
+      } finally {
+        if (!cancelled) setDashboardDataLoaded(true);
       }
     };
 
@@ -960,6 +968,7 @@ function App() {
       });
 
       const me = await apiRequest('/auth/me');
+      setDashboardDataLoaded(false);
       setUser(me);
       setShowPasswordSuggestion(authResult?.password_change_recommended === true);
       setProfile(null);
@@ -1013,16 +1022,21 @@ function App() {
   };
 
   const loadAccountProfile = async () => {
-    const account = await apiRequest('/auth/profile');
-    setAccountProfileDraft({
-      full_name: account.full_name || '',
-      email: account.email || '',
-      username: account.username || account.nim || '',
-      phone_number: account.phone_number || '',
-      program_study: account.program_study || '',
-      angkatan: account.angkatan || '',
-    });
-    setPasswordDraft({ current_password: '', new_password: '', confirmation: '' });
+    setAccountProfileLoading(true);
+    try {
+      const account = await apiRequest('/auth/profile');
+      setAccountProfileDraft({
+        full_name: account.full_name || '',
+        email: account.email || '',
+        username: account.username || account.nim || '',
+        phone_number: account.phone_number || '',
+        program_study: account.program_study || '',
+        angkatan: account.angkatan || '',
+      });
+      setPasswordDraft({ current_password: '', new_password: '', confirmation: '' });
+    } finally {
+      setAccountProfileLoading(false);
+    }
   };
 
   const saveAccountProfile = async () => {
@@ -1164,6 +1178,7 @@ function App() {
     }
     localStorage.removeItem('courseRecomDraft');
     setDraftCourses([]);
+    setDashboardDataLoaded(false);
     setUser(null);
     setShowPasswordSuggestion(false);
     setProfile(null);
@@ -2236,7 +2251,6 @@ function App() {
   };
 
   const dashboardProfile = profile || user;
-  const curriculumLoading = user?.role === 'mahasiswa' && !curriculumLoaded;
   const totalDraftSks = draftCourses.reduce((total, course) => total + Number(course.sks || 0), 0);
   const studentIpk = profile?.ipk ?? user?.ipk;
   const kuotaSks = studentIpk == null ? 20 : studentIpk >= 3.35 ? 24 : studentIpk >= 3 ? 22 : 20;
@@ -2487,10 +2501,7 @@ function App() {
           <h2>Kurikulum Program Studi</h2>
           <p className="muted">Daftar mata kuliah semester 1–8 beserta bobot SKS, kategori, prasyarat, dan keterangannya. Halaman ini hanya untuk melihat informasi kurikulum.</p>
           {curriculumError && <div className="error-notice" role="alert">{curriculumError}</div>}
-          {curriculumLoading ? (
-            <p className="muted" role="status">Memuat data kurikulum...</p>
-          ) : (
-            <>
+          <>
               <div className="stat-grid">
                 <div className="stat"><small>Jumlah mata kuliah</small><strong>{curriculumCourses.length}</strong></div>
                 <div className="stat"><small>Total beban SKS katalog</small><strong>{totalCurriculumSks} SKS</strong></div>
@@ -2540,8 +2551,7 @@ function App() {
                   ) : <p className="muted">Belum ada mata kuliah yang tercatat untuk semester ini.</p>}
                 </section>
               ))}
-            </>
-          )}
+          </>
         </div>
       );
     }
@@ -4349,9 +4359,27 @@ function App() {
     return null;
   })();
 
+  const pageSkeletonVariant = !dashboardDataLoaded
+    ? view
+    : user?.role === 'mahasiswa' && view === 'kurikulum' && !curriculumLoaded
+      ? 'kurikulum'
+      : user?.role === 'admin' && view === 'roster' && !studentRosterStatsLoaded
+        ? 'roster'
+        : view === 'profil' && accountProfileLoading
+          ? 'profil'
+          : null;
+
   const userLabel = user?.role === 'mahasiswa'
     ? 'Dashboard Mahasiswa'
     : user?.role === 'dosen' ? 'Dashboard Dosen PA' : 'Dashboard Admin Prodi';
+
+  if (!user && sessionRestoring) {
+    return (
+      <div className="app-shell login-bootstrap-shell">
+        <PageSkeleton variant="login" />
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -4359,15 +4387,6 @@ function App() {
         <div className="toast-viewport" aria-live="polite">
           {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />)}
         </div>
-        {(pendingRequests > 0 || loading) && (
-          <div className="global-loading-overlay" role="status" aria-live="polite" aria-label="Aplikasi sedang memproses">
-            <div className="global-loading-card">
-              <span className="global-loading-spinner" aria-hidden="true" />
-              <strong>CourseRecom</strong>
-              <span>Memproses permintaan, mohon tunggu...</span>
-            </div>
-          </div>
-        )}
         <div className="login-box">
           <div className="login-brand-block">
             <img src="/logo.png" alt="CourseRecom logo" style={{ width: 88, height: 88 }} />
@@ -4468,7 +4487,9 @@ function App() {
         </aside>
         <main className="content">
           <div className="page-transition" key={view}>
-            {pageContent}
+            {pageSkeletonVariant ? (
+              <PageSkeleton variant={pageSkeletonVariant} />
+            ) : pageContent}
           </div>
         </main>
       </div>
@@ -4557,15 +4578,6 @@ function App() {
       <div className="toast-viewport" aria-live="polite">
         {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />)}
       </div>
-      {(pendingRequests > 0 || loading || khsBusy || studyPlanBusy || lecturerBusy || Boolean(accountBusyNim) || Boolean(courseBusyCode)) && (
-        <div className="global-loading-overlay" role="status" aria-live="polite" aria-label="Aplikasi sedang memproses">
-          <div className="global-loading-card">
-            <span className="global-loading-spinner" aria-hidden="true" />
-            <strong>CourseRecom</strong>
-            <span>Memproses permintaan, mohon tunggu...</span>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
