@@ -163,6 +163,16 @@ input[type="checkbox"] { width: 18px; min-height: 18px; padding: 0; accent-color
 .notice, .error-notice { padding: 12px 14px; border-radius: 9px; margin: 12px 0; }
 .notice { background: var(--warning-soft); color: var(--warning); border: 1px solid #e8cf99; }
 .error-notice { background: var(--danger-soft); color: var(--danger); border: 1px solid #e6b9b5; }
+.draft-schedule-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.5;
+}
+.draft-schedule-warning svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
 .action-notice { margin: 12px 0; }
 .khs-prompt { display: grid; gap: 10px; }
 .khs-prompt .btn { justify-self: start; }
