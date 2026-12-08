@@ -116,6 +116,17 @@ def run_browser_smoke() -> None:
                     login(page, 'admin')
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Admin Prodi'
                     assert page.locator('footer').inner_text().endswith('Kelompok 2')
+                    page_transition = page.locator('.page-transition')
+                    page_transition.wait_for(state='visible', timeout=10000)
+                    assert page_transition.evaluate(
+                        "element => getComputedStyle(element).animationName"
+                    ) == 'cr-page-enter', 'The active page should use the shared entrance animation.'
+
+                    page.emulate_media(reduced_motion='reduce')
+                    assert page_transition.evaluate(
+                        "element => getComputedStyle(element).animationName"
+                    ) == 'none', 'Reduced-motion preference must disable page entrance animations.'
+                    page.emulate_media(reduced_motion='no-preference')
 
                     session_cookie = next(
                         (cookie for cookie in context.cookies() if cookie['name'] == 'course_recom_session'),
