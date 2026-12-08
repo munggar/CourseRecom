@@ -764,6 +764,7 @@ def save_study_plan_draft(
             semester,
             payload.class_selections,
             allow_missing_classes=True,
+            precomputed_result=result,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
