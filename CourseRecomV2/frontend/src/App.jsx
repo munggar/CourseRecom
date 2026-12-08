@@ -137,8 +137,7 @@ async function apiRequest(path, options = {}) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const { suppressLoader = false, ...requestOptions } = options;
-  if (!suppressLoader) window.dispatchEvent(new Event('courserecom:request-start'));
+  const { suppressLoader: _suppressLoader = false, ...requestOptions } = options;
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       ...requestOptions,
@@ -171,8 +170,6 @@ async function apiRequest(path, options = {}) {
     }
 
     return data;
-  } finally {
-    if (!suppressLoader) window.dispatchEvent(new Event('courserecom:request-end'));
   }
 }
 
@@ -242,8 +239,110 @@ function parallelScheduleConflict(courseEntries) {
   return null;
 }
 
+function SkeletonShape({ className = '' }) {
+  return <span className={`skeleton-shape ${className}`} aria-hidden="true" />;
+}
+
+function PageSkeleton({ variant = 'content' }) {
+  const login = variant === 'login';
+  const dashboard = variant === 'dashboard';
+  const table = ['roster', 'riwayat', 'riwayat-pa', 'kelas', 'akun-dosen', 'admin', 'kurikulum'].includes(variant);
+  const form = ['khs', 'profil', 'minat'].includes(variant);
+  const pageLabel = login ? 'sesi' : variant === 'content' ? 'halaman' : variant;
+
+  if (login) {
+    return (
+      <section className="login-skeleton" role="status" aria-label="Memulihkan sesi">
+        <span className="sr-only">Memeriksa sesi masuk Anda.</span>
+        <div className="login-skeleton-brand" aria-hidden="true">
+          <SkeletonShape className="skeleton-logo" />
+          <SkeletonShape className="skeleton-title" />
+          <SkeletonShape className="skeleton-copy" />
+        </div>
+        <div className="login-skeleton-form" aria-hidden="true">
+          <SkeletonShape className="skeleton-field" />
+          <SkeletonShape className="skeleton-field" />
+          <SkeletonShape className="skeleton-button" />
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className={`page-skeleton page-skeleton-${dashboard ? 'dashboard' : table ? 'table' : form ? 'form' : 'content'}`} role="status" aria-label={`Memuat ${pageLabel}`}>
+      <span className="sr-only">Memuat konten {pageLabel}.</span>
+      <div className="skeleton-heading" aria-hidden="true">
+        <SkeletonShape className="skeleton-title" />
+        <SkeletonShape className="skeleton-copy" />
+      </div>
+      {dashboard ? (
+        <>
+          <div className="skeleton-stats" aria-hidden="true">
+            {[0, 1, 2, 3].map((item) => (
+              <div className="skeleton-stat" key={item}>
+                <SkeletonShape className="skeleton-copy-short" />
+                <SkeletonShape className="skeleton-number" />
+              </div>
+            ))}
+          </div>
+          <div className="skeleton-dashboard-grid" aria-hidden="true">
+            <div className="skeleton-panel">
+              <SkeletonShape className="skeleton-subtitle" />
+              <SkeletonShape className="skeleton-chart" />
+              <SkeletonShape className="skeleton-copy" />
+            </div>
+            <div className="skeleton-panel">
+              <SkeletonShape className="skeleton-subtitle" />
+              {[0, 1, 2, 3].map((item) => <SkeletonShape className="skeleton-row" key={item} />)}
+            </div>
+          </div>
+        </>
+      ) : table ? (
+        <>
+          <div className="skeleton-toolbar" aria-hidden="true">
+            <SkeletonShape className="skeleton-control" />
+            <SkeletonShape className="skeleton-button" />
+          </div>
+          <div className="skeleton-table" aria-hidden="true">
+            <SkeletonShape className="skeleton-table-head" />
+            {[0, 1, 2, 3, 4, 5, 6].map((item) => <SkeletonShape className="skeleton-table-row" key={item} />)}
+          </div>
+        </>
+      ) : form ? (
+        <>
+          <div className="skeleton-panel" aria-hidden="true">
+            <SkeletonShape className="skeleton-subtitle" />
+            <div className="skeleton-form-grid">
+              {[0, 1, 2, 3, 4, 5].map((item) => (
+                <div className="skeleton-form-field" key={item}>
+                  <SkeletonShape className="skeleton-copy-short" />
+                  <SkeletonShape className="skeleton-field" />
+                </div>
+              ))}
+            </div>
+            <SkeletonShape className="skeleton-button" />
+          </div>
+        </>
+      ) : (
+        <div className="skeleton-content-grid" aria-hidden="true">
+          {[0, 1, 2].map((item) => (
+            <div className="skeleton-panel" key={item}>
+              <SkeletonShape className="skeleton-subtitle" />
+              <SkeletonShape className="skeleton-copy" />
+              <SkeletonShape className="skeleton-row" />
+              <SkeletonShape className="skeleton-row" />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const [user, setUser] = useState(null);
+  const [sessionRestoring, setSessionRestoring] = useState(true);
+  const [dashboardDataLoaded, setDashboardDataLoaded] = useState(false);
   const [view, setView] = useState('dashboard');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [form, setForm] = useState({ username: '', password: '' });
@@ -314,6 +413,7 @@ function App() {
     ), null, 2),
   });
   const [accountBusyNim, setAccountBusyNim] = useState('');
+  const [accountProfileLoading, setAccountProfileLoading] = useState(false);
   const [studyPlans, setStudyPlans] = useState([]);
   const [kprsRequests, setKprsRequests] = useState([]);
   const [menteeKprsRequests, setMenteeKprsRequests] = useState([]);
@@ -339,6 +439,7 @@ function App() {
   const [classImportResult, setClassImportResult] = useState(null);
   const [classImportErrors, setClassImportErrors] = useState([]);
   const [studentRosterStats, setStudentRosterStats] = useState(null);
+  const [studentRosterStatsLoaded, setStudentRosterStatsLoaded] = useState(false);
   const [studentRosterFile, setStudentRosterFile] = useState(null);
   const [studentRosterFileKey, setStudentRosterFileKey] = useState(0);
   const [studentRosterBusy, setStudentRosterBusy] = useState(false);
@@ -367,7 +468,6 @@ function App() {
     capacity: 40,
   });
   const [loading, setLoading] = useState(false);
-  const [pendingRequests, setPendingRequests] = useState(0);
   const [loginError, setLoginError] = useState('');
   const [profileDraft, setProfileDraft] = useState('Kecerdasan Bisnis');
   const [accountProfileDraft, setAccountProfileDraft] = useState({
@@ -389,7 +489,6 @@ function App() {
   const [officialKrsPreviewBusy, setOfficialKrsPreviewBusy] = useState(false);
   const previewOfficialKrs = useCallback(async (planId) => {
     setOfficialKrsPreviewBusy(true);
-    window.dispatchEvent(new Event('courserecom:request-start'));
     try {
       const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`, {
         credentials: 'same-origin',
@@ -423,7 +522,6 @@ function App() {
       setOfficialKrsPreviewUrl(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`);
     } finally {
       setOfficialKrsPreviewBusy(false);
-      window.dispatchEvent(new Event('courserecom:request-end'));
     }
   }, []);
   const [toasts, setToasts] = useState([]);
@@ -514,17 +612,6 @@ function App() {
     };
     window.addEventListener('courserecom:session-expired', handleExpiredSession);
     return () => window.removeEventListener('courserecom:session-expired', handleExpiredSession);
-  }, []);
-
-  useEffect(() => {
-    const onRequestStart = () => setPendingRequests((count) => count + 1);
-    const onRequestEnd = () => setPendingRequests((count) => Math.max(0, count - 1));
-    window.addEventListener('courserecom:request-start', onRequestStart);
-    window.addEventListener('courserecom:request-end', onRequestEnd);
-    return () => {
-      window.removeEventListener('courserecom:request-start', onRequestStart);
-      window.removeEventListener('courserecom:request-end', onRequestEnd);
-    };
   }, []);
 
   const [storedDraftCourses, setDraftCourses] = useState(() => {
