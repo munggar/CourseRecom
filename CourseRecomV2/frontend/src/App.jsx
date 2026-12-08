@@ -4362,13 +4362,19 @@ function App() {
 
   const pageSkeletonVariant = !dashboardDataLoaded
     ? view
-    : user?.role === 'mahasiswa' && view === 'kurikulum' && !curriculumLoaded
-      ? 'kurikulum'
-      : user?.role === 'admin' && view === 'roster' && !studentRosterStatsLoaded
-        ? 'roster'
-        : view === 'profil' && accountProfileLoading
-          ? 'profil'
-          : null;
+    : user?.role === 'mahasiswa'
+      && view === 'dashboard'
+      && recommendationResult.status === 'ready'
+      && Boolean(recommendationResult.target_semester)
+      && !studentClassesLoaded
+      ? 'dashboard'
+      : user?.role === 'mahasiswa' && view === 'kurikulum' && !curriculumLoaded
+        ? 'kurikulum'
+        : user?.role === 'admin' && view === 'roster' && !studentRosterStatsLoaded
+          ? 'roster'
+          : view === 'profil' && accountProfileLoading
+            ? 'profil'
+            : null;
 
   const userLabel = user?.role === 'mahasiswa'
     ? 'Dashboard Mahasiswa'
