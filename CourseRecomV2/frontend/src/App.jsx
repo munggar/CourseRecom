@@ -139,39 +139,37 @@ async function apiRequest(path, options = {}) {
 
   const requestOptions = { ...options };
   delete requestOptions.suppressLoader;
-  try {
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...requestOptions,
-      credentials: 'same-origin',
-      headers,
-    });
-    expireSessionOnUnauthorized(response, path);
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...requestOptions,
+    credentials: 'same-origin',
+    headers,
+  });
+  expireSessionOnUnauthorized(response, path);
 
-    const contentType = response.headers.get('content-type') || '';
-    const responseText = response.status === 204 ? '' : await response.text();
-    const data = responseText
-      ? contentType.includes('application/json')
-        ? JSON.parse(responseText)
-        : responseText
-      : null;
+  const contentType = response.headers.get('content-type') || '';
+  const responseText = response.status === 204 ? '' : await response.text();
+  const data = responseText
+    ? contentType.includes('application/json')
+      ? JSON.parse(responseText)
+      : responseText
+    : null;
 
-    if (!response.ok) {
-      const detail = data && typeof data === 'object' ? data.detail : null;
-      const message = Array.isArray(detail)
-        ? detail.map((issue) => {
-          if (typeof issue === 'string') return issue;
-          if (!issue || typeof issue !== 'object') return '';
-          const field = Array.isArray(issue.loc) ? issue.loc.at(-1) : '';
-          return [field, issue.msg].filter(Boolean).join(': ') || JSON.stringify(issue);
-        }).filter(Boolean).join(' ')
-        : detail && typeof detail === 'object'
-          ? detail.msg || JSON.stringify(detail)
-          : detail || (typeof data === 'object' && data !== null ? data.message : data) || 'Permintaan gagal';
-      throw new Error(message);
-    }
-
-    return data;
+  if (!response.ok) {
+    const detail = data && typeof data === 'object' ? data.detail : null;
+    const message = Array.isArray(detail)
+      ? detail.map((issue) => {
+        if (typeof issue === 'string') return issue;
+        if (!issue || typeof issue !== 'object') return '';
+        const field = Array.isArray(issue.loc) ? issue.loc.at(-1) : '';
+        return [field, issue.msg].filter(Boolean).join(': ') || JSON.stringify(issue);
+      }).filter(Boolean).join(' ')
+      : detail && typeof detail === 'object'
+        ? detail.msg || JSON.stringify(detail)
+        : detail || (typeof data === 'object' && data !== null ? data.message : data) || 'Permintaan gagal';
+    throw new Error(message);
   }
+
+  return data;
 }
 
 
