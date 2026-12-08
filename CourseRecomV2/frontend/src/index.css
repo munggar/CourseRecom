@@ -231,6 +231,18 @@ input[type="checkbox"] { width: 18px; min-height: 18px; padding: 0; accent-color
   opacity: 1;
 }
 .draft-course-list { display: grid; gap: 8px; padding-left: 20px; }
+.draft-course-list-two-column {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  padding-left: 0;
+  list-style: none;
+}
+.draft-course-list-two-column .draft-course-item {
+  min-width: 0;
+  height: 100%;
+  align-items: stretch;
+}
+.draft-course-list-two-column .draft-course-main { flex: 1 1 100%; }
 .draft-course-item {
   display: flex;
   flex-wrap: wrap;
@@ -246,6 +258,11 @@ input[type="checkbox"] { width: 18px; min-height: 18px; padding: 0; accent-color
   border-color: #d0d5da;
   background: #f1f3f5;
   color: #66717b;
+}
+@media (max-width: 760px) {
+  .draft-course-list-two-column {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .recommendation-card h4 { margin: 0 0 4px; }
