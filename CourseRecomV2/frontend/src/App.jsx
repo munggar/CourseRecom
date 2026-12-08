@@ -3278,7 +3278,7 @@ function App() {
             {draftCourses.length === 0 ? (
               <p className="muted">Belum ada mata kuliah yang dipilih.</p>
             ) : (
-              <ul className="draft-course-list">
+              <ul className="draft-course-list draft-course-list-two-column">
                 {draftCourses.map((course) => {
                   const mandatory = isMandatoryCourse(course);
                   return (
