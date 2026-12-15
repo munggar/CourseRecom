@@ -1,6 +1,6 @@
 # ERD konseptual CourseRecom
 
-Diagram berikut menyederhanakan domain relasional. Ini bukan pengganti pemeriksaan setiap foreign key dan cardinality pada model SQLAlchemy.
+Diagram ini hanya menggambarkan foreign key yang didefinisikan secara eksplisit pada model SQLAlchemy. Ini bukan pengganti inspeksi constraint dan cardinality di skema/migrasi.
 
 ```mermaid
 erDiagram
@@ -12,14 +12,15 @@ erDiagram
     USERS ||--o{ KRS_DOCUMENTS : uploads
     USERS ||--o{ KPRS_REQUESTS : requests
     USERS ||--o{ STUDENT_ROSTER_ENTRIES : linked_to
+    USERS ||--o{ ADVISOR_COURSE_FEEDBACK : reviews_or_owns
+    USERS ||--o{ COURSE_CLASSES : may_lecture
+    USERS ||--o{ LECTURER_DIRECTORY : may_link
     STUDY_PLANS ||--o{ ADVISOR_COURSE_FEEDBACK : receives
     STUDY_PLANS ||--o{ KPRS_REQUESTS : changes
     STUDY_PLANS ||--o| OFFICIAL_KRS_DOCUMENTS : issues
-    COURSES ||--o{ COURSE_CLASSES : scheduled_as
-    USERS ||--o{ LECTURER_DIRECTORY : may_link
-    RECOMMENDATION_MODEL_VERSIONS ||--o{ RECOMMENDATION_CACHE : model_version
+    STUDY_PLANS ||--o{ KRS_DOCUMENTS : attached_to
 ```
 
-Model juga mendefinisikan tabel ROOM dan SYSTEM_SETTING. Relasi yang tidak eksplisit di model tidak boleh diasumsikan hanya dari diagram konseptual ini.
+Model juga mendefinisikan tabel COURSES, RECOMMENDATION_MODEL_VERSIONS, ROOMS, dan SYSTEM_SETTINGS. `course_classes.course_code` mengidentifikasi kode mata kuliah, tetapi pada model yang ditinjau tidak didefinisikan sebagai foreign key ke `courses.code`; hubungan tersebut karena itu tidak digambar sebagai relasi FK. Demikian pula `recommendation_cache` tidak memiliki foreign key ke `recommendation_model_versions`.
 
-**Catatan:** file database aktual tidak disertakan. Untuk implementasi dan constraint authoritative, lihat CourseRecomV2/backend/app/models.py serta CourseRecomV2/backend/alembic/versions.
+**Catatan:** database aktual tidak disertakan. Untuk skema authoritative, lihat `CourseRecomV2/backend/app/models.py` dan migrasi pada `CourseRecomV2/backend/alembic/versions`.
