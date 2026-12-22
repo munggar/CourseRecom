@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timedelta
 from io import BytesIO, StringIO
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from openpyxl import Workbook as ExcelWorkbook, load_workbook
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -421,6 +421,27 @@ def generate_student_roster_invitations():
         status_code=410,
         detail='Kode pendaftaran sudah tidak digunakan. Impor roster Excel/CSV akan membuat akun mahasiswa secara langsung.',
     )
+
+
+@router.put('/admin/students/{nim}/proposal')
+def verify_proposal(
+    nim: str,
+    passed: bool = Body(..., embed=True, strict=True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles('admin')),
+):
+    student = db.query(User).filter_by(
+        nim=nim.strip(), role='mahasiswa', is_active=True,
+    ).with_for_update().first()
+    if not student:
+        raise HTTPException(status_code=404, detail='Mahasiswa aktif tidak ditemukan.')
+    previous = student.proposal_passed_at is not None
+    if previous != passed:
+        student.proposal_passed_at = utc_now_naive() if passed else None
+        write_audit(db, current_user, 'proposal_verification', 'student', student.id,
+                    {'passed': previous}, {'passed': passed})
+        db.commit()
+    return {'proposal_passed': passed}
 
 
 @router.post('/admin/students/{nim}/reset-password')
@@ -882,6 +903,7 @@ def admin_dashboard(
                 'ipk': student.ipk,
                 'interests': student.interests or '',
                 'khs_confirmed': student.id in confirmed_student_ids,
+                'proposal_passed': student.proposal_passed_at is not None,
                 'advisor_nim': db.query(User.nim).filter(User.id == student.advisor_id).scalar(),
             }
             for student in students

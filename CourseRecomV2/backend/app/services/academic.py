@@ -3,7 +3,7 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy.orm import Session
 
 from app.models import Course, CourseClass, User, Room
-from app.services.recommendation import build_recommendation_result
+from app.services.recommendation import build_recommendation_result, is_mandatory_course
 from app.services.validation import has_schedule_conflict
 
 
@@ -57,7 +57,7 @@ def validate_course_selection(
     mandatory_codes = {
         code for code, item in recommendations.items()
         if item.get('mandatory') is True
-        or 'wajib' in str(item.get('category') or '').casefold()
+        or is_mandatory_course(item, semester)
     }
     missing_mandatory = sorted(mandatory_codes - set(codes))
     if missing_mandatory:
@@ -87,6 +87,13 @@ def validate_course_selection(
         )
 
     selected = [dict(recommendations[code]) for code in codes]
+    choice_group = [
+        item for item in selected
+        if (item.get('category') or '').casefold() == 'pilihan prodi'
+        and 'pilih salah satu' in (item.get('description') or '').casefold()
+    ]
+    if len(choice_group) > 1:
+        raise ValueError('Pilih hanya satu mata kuliah Pilihan Prodi pada semester ini.')
     quota = result['profile']['kuota_sks']
     total_sks = sum(course['sks'] for course in selected)
     if total_sks > quota:
@@ -190,6 +197,14 @@ def latest_attempt_gpa(attempts: Sequence[Mapping[str, object]]) -> float | None
         return None
     weighted_points = sum(item[2] * item[3] for item in latest_by_course.values())
     return round(weighted_points / total_credits, 2)
+
+
+def khs_gpa(attempts: Sequence[Mapping[str, object]], ips_average: float | None) -> float | None:
+    # When a course is repeated, an IPS average would include both attempts.
+    codes = {str(item['code']).strip().upper() for item in attempts}
+    if len(codes) == len(attempts) and ips_average is not None:
+        return ips_average
+    return latest_attempt_gpa(attempts)
 
 
 def earned_credits(attempts: Sequence[Mapping[str, object]], passing_grades: set[str]) -> int:

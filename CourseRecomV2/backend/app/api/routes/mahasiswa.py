@@ -21,8 +21,8 @@ from app.services.khs_parser import (
     parse_khs_images,
     parse_khs_pdf,
 )
-from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result, is_mandatory_course
-from app.services.academic import class_selection_map, earned_credits, latest_attempt_gpa, validate_course_selection
+from app.services.recommendation import PASSING_GRADES, _passed, build_recommendation_result, course_scope, is_mandatory_course
+from app.services.academic import class_selection_map, earned_credits, khs_gpa, validate_course_selection
 from app.services.capacity import (
     CapacityError,
     assert_course_capacity,
@@ -55,7 +55,7 @@ def get_curriculum(
 ):
     courses = (
         db.query(Course)
-        .filter(Course.is_active.is_(True))
+        .filter(Course.is_active.is_(True), course_scope(current_user))
         .order_by(Course.semester, Course.code)
         .all()
     )
@@ -101,6 +101,7 @@ def list_parallel_classes(
         .join(Room, Room.code == CourseClass.room)
         .filter(
             Course.is_active.is_(True),
+            course_scope(current_user),
             Room.is_active.is_(True),
             CourseClass.semester == str(semester),
         )
@@ -394,12 +395,13 @@ def confirm_khs(
         seen.add(key)
 
     latest_semester = payload.current_semester
+    ipk = khs_gpa(cleaned_courses, payload.ipk)
     parsed['metadata'] = {
         'nim': payload.nim.strip(),
         'full_name': payload.full_name.strip(),
         'program_study': submitted_program,
         'current_semester': latest_semester,
-        'ipk': payload.ipk,
+        'ipk': ipk,
     }
     parsed['courses'] = cleaned_courses
     old_semester_data = {
@@ -445,12 +447,9 @@ def confirm_khs(
     if not registered_program:
         current_user.program_study = submitted_program
     current_user.full_name = payload.full_name.strip()
-    if payload.ipk is not None:
-        current_user.ipk = payload.ipk
+    current_user.ipk = ipk
     current_user.sks_lulus = earned_credits(cleaned_courses, PASSING_GRADES)
     current_user.sks_sisa = max(settings.total_curriculum_sks - current_user.sks_lulus, 0)
-    if payload.ipk is None:
-        current_user.ipk = latest_attempt_gpa(cleaned_courses)
     current_user.kuota_sks = get_sks_quota(current_user.ipk, db)
     write_audit(
         db,
@@ -526,11 +525,16 @@ def edit_confirmed_khs(
         for number in range(1, current_semester + 1)
     ]
     if current_semester > 0 and all(value is not None for value in required_ips):
-        calculated_ipk = round(sum(float(value) for value in required_ips) / current_semester, 2)
+        average = round(sum(float(value) for value in required_ips) / current_semester, 2)
+        attempts = [
+            {**course, 'grade_point': GRADE_POINTS[course['grade']]}
+            for course in courses if course.get('grade') in GRADE_POINTS and course.get('sks')
+        ]
+        calculated_ipk = khs_gpa(attempts, average)
         if payload.ipk is not None and abs(payload.ipk - calculated_ipk) > 0.01:
             raise HTTPException(
                 status_code=422,
-                detail=f'IPK harus sama dengan rata-rata IPS ({calculated_ipk:.2f}). Perbaiki nilai IPS untuk mengubah IPK.',
+                detail=f'IPK harus sesuai dengan riwayat akademik ({calculated_ipk:.2f}).',
             )
         ipk = calculated_ipk
     else:

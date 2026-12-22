@@ -13,6 +13,19 @@ def _png_bytes():
     return buffer.getvalue()
 
 
+@pytest.mark.parametrize('prefix', ['1 | ', ''])
+@pytest.mark.parametrize('grades', ['A', '88 | A | 4.00'])
+def test_pipe_table_preserves_numeric_course_code(prefix, grades):
+    row = f'{prefix}03045018 | Mobile Application | 2 | {grades}'
+    parsed = khs_parser._parse_khs_text(f'Semester 4\n{row}', 'pdf')
+    course, = parsed['semesters'][0]['courses']
+    assert course['code'] == '03045018'
+    assert course['name'] == 'Mobile Application'
+    assert course['sks'] == 2
+    assert course['grade'] == 'A'
+    assert course['grade_point'] == 4.0
+
+
 def test_parse_text_khs_extracts_metadata_and_each_semester(monkeypatch):
     text = """
     NIM: 2203001

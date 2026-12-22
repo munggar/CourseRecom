@@ -2,7 +2,7 @@ export const GUIDE_SECTIONS = [
   {
     role: 'Semua Akun',
     title: 'Masuk, navigasi, dan keamanan akun',
-    intro: 'Masuk memakai NIM atau username. Menu yang tersedia mengikuti peran akun.',
+    intro: 'Masuk dengan NIM mahasiswa, NIP dosen, username, atau email terdaftar. Menu mengikuti peran akun.',
     steps: [
       'Masukkan NIM atau username dan password. Peran akun dikenali otomatis setelah autentikasi berhasil.',
       'Akun mahasiswa dibuat Admin Prodi melalui impor roster resmi. Hubungi Admin Prodi untuk pembuatan atau pemulihan akun.',
@@ -10,7 +10,7 @@ export const GUIDE_SECTIONS = [
       'Menu Dashboard menampilkan ringkasan sesuai peran. Sidebar di desktop atau menu hamburger di ponsel berpindah halaman; menu Panduan selalu tersedia.',
       'Buka Edit Profil untuk memperbarui nama, username, email, nomor telepon, dan password. Perubahan password meminta password saat ini.',
       'Gunakan Keluar untuk mengakhiri sesi. Jangan membagikan password atau membiarkan akun tetap terbuka di perangkat umum.',
-      'Reset password mandiri tidak tersedia pada halaman login. Hubungi Admin Prodi/pengelola aplikasi melalui prosedur kampus bila tidak dapat mengakses akun.'
+      'Pilih Lupa Password di halaman masuk. Masukkan NIM atau username dan password lama atau sementara dari Admin Prodi. Buat password baru, lalu ulangi untuk konfirmasi.'
     ]
   },
   {
@@ -20,11 +20,16 @@ export const GUIDE_SECTIONS = [
     steps: [
       'Periksa Dashboard dan Edit Profil. Program studi serta angkatan berasal dari data akademik akun dan tidak dapat diubah bebas melalui profil.',
       'Buka Minat & Profil, pilih bidang minat yang tersedia untuk program studi, kemudian Simpan Minat. Pilihan minat menjadi salah satu sinyal rekomendasi.',
+      'Peminatan bawaan STI adalah Manajemen Sistem Informasi dan Kecerdasan Bisnis. Label lama Manajemen Teknologi Informasi ditampilkan sebagai Manajemen Sistem Informasi.',
+      'Pada pengaturan bawaan, nilai D termasuk lulus. E dan F wajib diulang. SKS lulus dihitung satu kali per mata kuliah yang pernah lulus.',
       'Buka Kurikulum untuk melihat daftar mata kuliah, SKS, semester yang ditawarkan, kategori, prasyarat, keterangan, dan jadwal umum.',
+      'Mahasiswa baru STI angkatan aktif yang sudah diverifikasi Admin dan belum memiliki riwayat nilai bisa memilih Susun KRS semester 1 di Dashboard tanpa mengunggah KHS.',
+      'Di semester 5 STI ada 8 mata kuliah wajib dengan total 17 SKS. Pengayaan yang ditandai 3/5/7 dapat dipilih pada ketiga semester itu. Pilih satu mata kuliah dari kelompok Pilihan Prodi yang bertanda pilih salah satu.',
+      'Praktik Kerja mensyaratkan lebih dari 100 SKS lulus. Untuk Skripsi, periksa syarat akademik di Kurikulum dan pastikan Admin sudah memverifikasi kelulusan ujian proposal.',
       'Pada Upload KHS, unggah satu PDF lengkap atau maksimal 10 foto halaman KHS (JPG, PNG, WEBP, TIFF, atau BMP; total maksimal 20 MB).',
-      'Periksa pratinjau hasil pembacaan. Koreksi identitas, mata kuliah, SKS, grade dan nilai angka; pastikan setiap IPS semester wajib terisi. IPK dihitung otomatis dari rata-rata IPS.',
+      'Periksa identitas, mata kuliah, SKS, grade dan nilai angka. Isi IPS setiap semester. IPK mengikuti rata-rata IPS. Jika ada pengulangan, sistem menghitung IPK dari nilai terakhir tiap mata kuliah dengan bobot SKS.',
       'Pilih Konfirmasi & Simpan hanya setelah data sesuai dokumen resmi. Dokumen yang belum dikonfirmasi masih dapat dilanjutkan atau dibuang dari halaman Upload KHS.',
-      'Buka Riwayat KHS untuk memeriksa dokumen terkonfirmasi. Nilai angka dan IPS yang keliru dapat dikoreksi; IPK mengikuti perhitungan rata-rata IPS.'
+      'Buka Riwayat KHS untuk memeriksa dokumen terkonfirmasi dan memperbaiki nilai angka atau IPS yang keliru.'
     ]
   },
   {
@@ -68,7 +73,7 @@ export const GUIDE_SECTIONS = [
       'Gunakan Riwayat Dosen PA untuk menelusuri dosen sebelumnya, dosen baru, admin yang melakukan perubahan, tanggal, dan alasan penetapan.',
       'Pada Manajemen Data, tambah, edit, atau nonaktifkan mata kuliah; kelola kode, nama, SKS, semester tersedia, kategori, prasyarat, keterangan, jadwal umum, dan kuota.',
       'Impor katalog melalui CSV atau Excel. Periksa isi berkas sebelum mengimpor karena berkas tertentu dapat menggantikan katalog aktif; lakukan pencadangan data sumber terlebih dahulu.',
-      'Pada bagian Periode dan Batas Akademik, atur tahun ajaran, awal/akhir periode KRS, deadline pengisian, periode KPRS, dan aturan kuota SKS berdasarkan IPS.',
+      'Pada bagian Periode dan Batas Akademik, atur tahun ajaran, awal/akhir periode KRS, batas pengisian, periode KPRS, dan kuota SKS berdasarkan IPK.',
       'Gunakan bagian Override KRS hanya untuk koreksi administratif yang beralasan. Setiap override dicatat dan tidak menggantikan proses review normal tanpa alasan.'
     ]
   },

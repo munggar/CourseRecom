@@ -7,11 +7,31 @@ from pathlib import Path
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / 'alembic.ini'
 
 
-def _upgrade(database_url):
+def _upgrade(database_url, revision='head'):
     config = Config(ALEMBIC_INI)
     config.set_main_option('sqlalchemy.url', database_url.replace('%', '%%'))
     config.set_main_option('script_location', str(ALEMBIC_INI.parent / 'alembic'))
-    command.upgrade(config, 'head')
+    command.upgrade(config, revision)
+
+
+def test_sti_schedule_upgrade_preserves_admin_edits(tmp_path):
+    database_url = f"sqlite:///{(tmp_path / 'schedule.sqlite').as_posix()}"
+    _upgrade(database_url, '20261207_08')
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE courses SET description='Pilihan prodi' WHERE code='03045051'"))
+    _upgrade(database_url, '20261222_09')
+    with engine.connect() as connection:
+        notes = dict(connection.execute(text('SELECT code, description FROM courses')).all())
+        assert notes['03045051'] == 'Pilihan prodi'
+        assert notes['03045052'].startswith('Wajib Semester 5\nKRS 19 November')
+        assert 'Wajib' not in notes['03045097']
+    _upgrade(database_url)
+    with engine.connect() as connection:
+        notes = dict(connection.execute(text('SELECT code, description FROM courses')).all())
+        assert notes['03045051'] == 'Pilihan prodi'
+        assert notes['03045097'].startswith('Wajib Semester 5')
+    engine.dispose()
 
 
 def _create_legacy_database(database_url, *, orphan=False):
@@ -135,6 +155,10 @@ def test_fresh_migration_is_repeatable_and_creates_constraints(tmp_path):
             "SELECT code, capacity, is_active FROM rooms WHERE code IN ('FT301', 'FT401', 'FTTI1', 'FTTI2') ORDER BY code"
         )).all()
         assert len(seeded_rooms) == 4
+        core = connection.execute(text(
+            "SELECT code FROM courses WHERE semester=5 AND description LIKE 'Wajib Semester 5%'"
+        )).scalars()
+        assert set(core) == {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016', '03045097', '03045104'}
         assert all(row[1] == 35 and row[2] for row in seeded_rooms)
         assert connection.execute(text(
             "SELECT COUNT(*) FROM course_classes WHERE course_code IN "

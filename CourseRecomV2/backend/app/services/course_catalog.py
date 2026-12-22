@@ -21,6 +21,20 @@ FIELD_ALIASES = {
     'time': {'time', 'waktu'},
 }
 REQUIRED_FIELDS = {'semester', 'code', 'name', 'category', 'sks'}
+STI_PROGRAM = 'Sistem dan Teknologi Informasi'
+
+
+def _offered_semesters(description: str) -> set[int]:
+    """Read explicit lists in the notes, not arbitrary numbers in prerequisites."""
+    offers = set()
+    for match in re.finditer(
+        r'\bdapat\s+diambil\s+(?:di\s+|mulai\s+)?sem(?:ester)?\.?\s+'
+        r'(\d{1,2}(?:\s*/\s*\d{1,2})+)(?!\d)', description, re.IGNORECASE,
+    ):
+        values = {int(value) for value in match[1].split('/')}
+        if all(1 <= number <= 14 for number in values):
+            offers.update(values)
+    return offers
 
 
 def _normalized_header(value: object) -> str:
@@ -137,19 +151,34 @@ def _read_rows(headers: list[object], data_rows: list[tuple[object, ...]], first
         name_to_codes.setdefault(_normalized_name(course['name']), set()).add(course['code'])
 
     for course in courses:
+        course['available_semesters'].update(_offered_semesters(course['description']))
+        course['semester'] = min(course['available_semesters'])
         prerequisites = course['prerequisite_text']
-        if _normalized_name(prerequisites) in {'', 'tidak ada', 'none', 'n a'}:
+        normalized_prerequisites = _normalized_name(prerequisites)
+        if normalized_prerequisites in {'', 'tidak ada', 'none', 'n a'}:
             resolved_codes: set[str] = set()
+        elif normalized_prerequisites in name_to_codes:
+            # A single practicum prerequisite must not also require the lecture
+            # just because its shorter name occurs inside the practicum name.
+            resolved_codes = name_to_codes[normalized_prerequisites]
         else:
-            normalized_prerequisites = _normalized_name(prerequisites)
             resolved_codes = set()
+            # The STI workbook abbreviates these two names in compound requirements.
+            aliases = {
+                'algoritma': 'algoritma dan dasar pemrograman',
+                'sistem informasi manajemen': 'pengembangan sistem informasi manajemen',
+            }
+            for part in re.split(r'[,;\n]', prerequisites):
+                target = aliases.get(_normalized_name(part))
+                if target and len(name_to_codes.get(target, ())) == 1:
+                    resolved_codes.update(name_to_codes[target])
             for name, codes in name_to_codes.items():
                 if name and f' {name} ' in f' {normalized_prerequisites} ':
                     resolved_codes.update(codes)
             for code in courses_by_code:
                 if re.search(rf'(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])', prerequisites, re.IGNORECASE):
                     resolved_codes.add(code)
-        course['prerequisite_codes'] = ','.join(sorted(resolved_codes))
+        course['prerequisite_codes'] = ','.join(sorted(resolved_codes - {course['code']}))
         course['available_semesters'] = ','.join(
             str(number) for number in sorted(course['available_semesters'])
         )

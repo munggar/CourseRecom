@@ -1,5 +1,6 @@
 import csv
 import json
+import runpy
 from io import StringIO
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -16,6 +17,7 @@ from app.models import (
     AdvisorCourseFeedback,
     AuditLog,
     Course,
+    CourseClass,
     KhsDocument,
     KrsDocument,
     RecommendationCache,
@@ -52,6 +54,25 @@ def test_security_headers_are_present_on_api_responses():
     assert response.headers['x-content-type-options'] == 'nosniff'
     assert "default-src 'self'" in response.headers['content-security-policy']
     assert response.headers['referrer-policy'] == 'strict-origin-when-cross-origin'
+
+
+def test_production_https_disables_docs_and_sets_security_headers(monkeypatch):
+    # Build a separate ASGI application so production-only routes are evaluated at startup.
+    import app.main as main
+
+    monkeypatch.setattr(settings, 'environment', 'production')
+    production_app = runpy.run_path(main.__file__)['app']
+    https = TestClient(production_app, base_url='https://courserecom.test')
+    for path in ('/docs', '/redoc', '/openapi.json', '/docs/oauth2-redirect'):
+        assert https.get(path).status_code == 404
+    response = https.get('/api/auth/program-interests')
+    assert response.status_code == 200
+    assert "default-src 'self'" in response.headers['content-security-policy']
+    assert 'max-age=31536000' in response.headers['strict-transport-security']
+    assert response.headers['x-frame-options'] == 'DENY'
+    assert response.headers['x-content-type-options'] == 'nosniff'
+    proxied = TestClient(production_app).get('/api/auth/program-interests', headers={'X-Forwarded-Proto': 'https'})
+    assert 'max-age=31536000' in proxied.headers['strict-transport-security']
 
 
 def test_login_rate_limit_blocks_repeated_invalid_credentials():
@@ -367,6 +388,7 @@ def test_admin_override_can_unlock_and_replace_courses():
     student = User(
         nim=f'OV{suffix}',
         full_name='Mahasiswa Override',
+        program_study='Sistem dan Teknologi Informasi',
         role='mahasiswa',
         password_hash=get_password_hash('password-a'),
         semester=4,
@@ -393,6 +415,8 @@ def test_admin_override_can_unlock_and_replace_courses():
     db.add_all([student, admin, course])
     db.commit()
     db.refresh(student)
+    db.add_all(StudentRecord(student_id=student.id, course_code=code, semester=4, grade='A', sks=2, is_passed=True)
+               for code in ('03045032', '03045033', '03045026', '03045042'))
     db.add(KhsDocument(
         student_id=student.id,
         filename='riwayat.json',
@@ -421,11 +445,19 @@ def test_admin_override_can_unlock_and_replace_courses():
     course_code = course.code
     admin_nim = admin.nim
     student_nim = student.nim
+    # The seeded semester-five schedule includes six mandatory courses.
+    core = {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016', '03045097', '03045104'}
+    sections = {
+        row.course_code: row.id for row in db.query(CourseClass).filter(
+            CourseClass.course_code.in_(core), CourseClass.class_name == '5A',
+        ).all()
+    }
+    assert sections.keys() == core
     db.close()
 
     try:
         headers = {'Authorization': 'Bearer ' + create_access_token(admin_nim, 'admin')}
-        response = client.patch(
+        incomplete = client.patch(
             f'/api/admin/study-plans/{plan_id}/override',
             headers=headers,
             json={
@@ -434,18 +466,32 @@ def test_admin_override_can_unlock_and_replace_courses():
                 'course_codes': [course_code],
             },
         )
-        assert response.status_code == 200
+        assert incomplete.status_code == 422
+        assert all(code in incomplete.text for code in core)
+        response = client.patch(
+            f'/api/admin/study-plans/{plan_id}/override',
+            headers=headers,
+            json={
+                'status': 'draft',
+                'reason': 'Override akademik untuk koreksi mata kuliah.',
+                'course_codes': [course_code, *sorted(core)],
+                'class_selections': sections,
+            },
+        )
+        assert response.status_code == 200, response.text
         assert response.json()['status'] == 'draft'
 
         db = SessionLocal()
         updated = db.query(StudyPlan).filter(StudyPlan.id == plan_id).first()
         assert updated.status == 'draft'
         assert course_code in updated.courses_json
+        assert {item['code'] for item in json.loads(updated.courses_json)} == core | {course_code}
         db.close()
     finally:
         db = SessionLocal()
         db.query(StudyPlan).filter(StudyPlan.id == plan_id).delete(synchronize_session=False)
         db.query(KhsDocument).filter(KhsDocument.student_id == student_id).delete(synchronize_session=False)
+        db.query(StudentRecord).filter_by(student_id=student_id).delete(synchronize_session=False)
         db.query(Course).filter(Course.code == course_code).delete(synchronize_session=False)
         db.query(AuditLog).filter(AuditLog.actor_id == admin_id).delete(synchronize_session=False)
         db.query(User).filter(User.nim.in_([student_nim, admin_nim])).delete(synchronize_session=False)
@@ -858,6 +904,11 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         )
         assert resubmitted.status_code == 200, resubmitted.text
         assert resubmitted.json()['status'] == 'pending'
+        pending = client.get('/api/dosen/rencana-studi', headers=teacher_headers).json()
+        submitted = next(row for row in pending if row['id'] == plan_id)
+        assert submitted['created_at'] == item['created_at']
+        assert datetime.fromisoformat(submitted['submitted_at']) >= datetime.fromisoformat(resubmitted.json()['updated_at'])
+        assert submitted['submitted_at'].endswith('+00:00')
 
         db = SessionLocal()
         plan_audit_actions = {

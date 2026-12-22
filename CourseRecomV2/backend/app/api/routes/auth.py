@@ -7,8 +7,11 @@ from app.config import settings
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.deps import AUTH_COOKIE_NAME, authenticate_user, clear_session_cookie, create_access_token, get_current_user, get_db, get_password_hash, set_session_cookie, verify_password
-from app.models import StudentRosterEntry, SystemSetting, User
+from app.deps import (
+    AUTH_COOKIE_NAME, authenticate_user, clear_session_cookie, create_access_token,
+    get_current_user, get_db, get_password_hash, has_student_access, set_session_cookie, verify_password,
+)
+from app.models import SystemSetting, User
 from app.schemas import AccountProfileResponse, AccountProfileUpdate, PasswordRecovery, TokenResponse, UserLogin, UserOut
 from app.services.audit import write_audit
 from app.services.program_interests import get_program_interest_catalog, normalize_program_name
@@ -67,13 +70,7 @@ def recover_password(
         User.is_active.is_(True),
     ).limit(2).all()
     user = matching_users[0] if len(matching_users) == 1 else None
-    valid_user = user is not None
-    if valid_user and user.role == 'mahasiswa':
-        valid_user = db.query(StudentRosterEntry.id).filter(
-            StudentRosterEntry.nim == user.nim,
-            StudentRosterEntry.is_active.is_(True),
-            StudentRosterEntry.registered_user_id == user.id,
-        ).first() is not None
+    valid_user = user is not None and has_student_access(db, user, require_roster=True)
 
     password_matches = False
     if valid_user:

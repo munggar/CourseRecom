@@ -1,0 +1,89 @@
+code,name,semester,sks,available_semesters,category,description,prerequisite_text,prerequisite_codes
+03045108,Pendidikan Agama,1,2,1,MKWU / AIK,Wajib Semester 1,Tidak Ada,
+03045101,Kalkulus,1,3,1,Matematika & Sains,Wajib Semester 1,Tidak Ada,
+03045012,Matematika Diskrit,1,3,1,Matematika & Sains,Wajib Semester 1,Tidak Ada,
+03045018,Algoritma dan Dasar Pemrograman,1,2,1,Inti Teknologi & Pemrograman,Wajib Semester 1,Tidak Ada,
+03045019,Praktikum Algoritma dan Dasar Pemrograman,1,1,1,Inti Teknologi & Pemrograman,Wajib Semester 1,Tidak Ada,
+03045102,Dasar Sistem Digital dan Teknologi Informasi,1,3,1,Inti Teknologi & Pemrograman,Wajib Semester 1,Tidak Ada,
+03045014,Bahasa Inggris,1,2,1,MKWU / General,Wajib Semester 1,Tidak Ada,
+03045040,Pengantar Manajemen dan Bisnis,1,2,1,Manajemen & Sistem Informasi,Wajib Semester 1,Tidak Ada,
+03045105,Aqidah,2,2,2,MKWU / AIK,Wajib Semester 2,Tidak Ada,
+03045103,Aljabar Linier,2,3,2,Matematika & Sains,Wajib Semester 2,Tidak Ada,
+03045022,Bahasa Indonesia,2,2,2,MKWU / General,Wajib Semester 2,Tidak Ada,
+03045023,Organisasi dan Arsitektur Sistem Komputer,2,3,2,Inti Teknologi & Pemrograman,Wajib Semester 2,Dasar Sistem Digital dan Teknologi Informasi,03045102
+03045024,Struktur Data,2,2,2,Inti Teknologi & Pemrograman,Wajib Semester 2,Algoritma dan Dasar Pemrograman,03045018
+03045025,Praktikum Struktur Data,2,1,2,Inti Teknologi & Pemrograman,Wajib Semester 2,Algoritma dan Dasar Pemrograman,03045018
+03045041,E-Business,2,2,2,Manajemen & Sistem Informasi,Wajib Semester 2,Pengantar Manajemen dan Bisnis,03045040
+03045042,Metodologi Pengembangan Sistem Informasi,2,2,2,Manajemen & Sistem Informasi,Wajib Semester 2,Prinsip Sistem dan Teknologi Informasi,
+03045004,Sosio Informasi dan Profesionalisme,2,2,2,Etika & Keahlian Profesi,Wajib Semester 2,Tidak Ada,
+03045109,Ibadah - Akhlaq,3,2,3,MKWU / AIK,Wajib Semester 3,Tidak Ada,
+03045015,Statistika dan Probabilitas,3,3,3,Matematika & Sains,Wajib Semester 3,Matematika Diskrit,03045012
+03045026,Jaringan Komputer dan Komunikasi Data,3,3,3,Inti Teknologi & Pemrograman,Wajib Semester 3,Organisasi dan Arsitektur Sistem Komputer,03045023
+03045027,Pemrograman Berorientasi Objek,3,2,3,Inti Teknologi & Pemrograman,Wajib Semester 3,Algoritma dan Dasar Pemrograman,03045018
+03045028,Praktikum Pemrograman Berorientasi Objek,3,1,3,Inti Teknologi & Pemrograman,Wajib Semester 3,Praktikum Algoritma dan Dasar Pemrograman,03045019
+03045029,Sistem Basis Data,3,2,3,Inti Teknologi & Pemrograman,Wajib Semester 3,Struktur Data,03045024
+03045030,Praktikum Sistem Basis Data,3,1,3,Inti Teknologi & Pemrograman,Wajib Semester 3,Praktikum Struktur Data,03045025
+03045043,Perencanaan Solusi Sistem Informasi,3,2,3,Manajemen & Sistem Informasi,Wajib Semester 3,Metodologi Pengembangan Sistem Informasi,03045042
+03045031,Sistem Operasi,3,3,3,Inti Teknologi & Pemrograman,Wajib Semester 3,Dasar Sistem Digital dan Teknologi Informasi,03045102
+03045081,Ketrampilan Komunikasi,3,2,"3,5,7",Matkul Pengayaan,"Dapat diambil mulai Sem 3 / 5
+Dapat diambil di semester 3/5/7",Tidak Ada,
+03045106,Mu’amalah,4,2,4,MKWU / AIK,Wajib Semester 4,Tidak Ada,
+03045045,Sistem Terdistribusi,4,3,4,Inti Teknologi & Pemrograman,Wajib Semester 4,Jaringan Komputer dan Komunikasi Data,03045026
+03045046,Sistem Informasi Akuntansi,4,2,4,Manajemen & Sistem Informasi,Wajib Semester 4,Tidak Ada,
+03045032,Pemrograman Web,4,2,4,Inti Teknologi & Pemrograman,Wajib Semester 4,Pemrograman Berorientasi Objek,03045027
+03045033,Praktikum Pemrograman Web,4,1,4,Inti Teknologi & Pemrograman,Wajib Semester 4,Pemrograman Berorientasi Objek,03045027
+03045047,Analisis dan Perancangan Sistem Informasi,4,3,4,Manajemen & Sistem Informasi,Wajib Semester 4,Perencanaan Solusi Sistem Informasi,03045043
+03045048,Internet of Things,4,3,4,Inti Teknologi & Pemrograman,Wajib Semester 4,Jaringan Komputer dan Komunikasi Data,03045026
+03045034,Keamanan Informasi dan Jaringan,4,3,4,Inti Teknologi & Pemrograman,Wajib Semester 4,Jaringan Komputer dan Komunikasi Data,03045026
+03045049,Desain UI/UX,4,2,4,Manajemen & Sistem Informasi,Wajib Semester 4,Perencanaan Solusi Sistem Informasi,03045043
+03045008,Kemuhammadiyahan,5,2,5,MKWU / AIK,Wajib Semester 5,Tidak Ada,
+03045050,Pengembangan Sistem Informasi Manajemen,5,3,5,Manajemen & Sistem Informasi,Wajib Semester 5,Manajemen Informasi Perusahaan,
+03045051,Mobile Application,5,2,5,Inti Teknologi & Pemrograman,Wajib Semester 5,Pemrograman Web,03045032
+03045052,Praktikum Mobile Application,5,1,5,Inti Teknologi & Pemrograman,Wajib Semester 5,Praktikum Pemrograman Web,03045033
+03045053,Perancangan Infrastruktur Teknologi Informasi,5,2,5,Inti Teknologi & Pemrograman,Wajib Semester 5,Jaringan Komputer dan Komunikasi Data,03045026
+03045016,Manajemen Proyek dan Perubahan,5,3,5,Manajemen & Sistem Informasi,Wajib Semester 5,Metodologi Pengembangan Sistem Informasi,03045042
+03045097,Ketrampilan Bahasa Jepang,5,2,5,Pengayaan / Bahasa,Wajib Semester 5,Tidak Ada,
+03045104,Ketrampilan Berbicara Bahasa Jepang,5,2,5,Pengayaan / Bahasa,Wajib Semester 5,Tidak Ada,
+03045078,Inovasi dan Pemikiran Desain,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045079,Keberagaman dan Multibudaya,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045080,Kepemimpinan Inklusif,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045082,Kewirausahaan,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045083,Kewirausahaan Sosial,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045084,Kewirausahaan Terstruktur,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045085,Pemecahan Masalah,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045086,Penelitian 1,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045087,Penelitian 2,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045088,Pengembangan Kompetensi,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045089,Pengembangan Profesi,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045090,Pengembangan Talenta,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045091,Publikasi 1,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045092,Publikasi 2,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045093,Publikasi 3,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045094,Strategi Negosiasi,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045095,Summer Course,3,3,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045096,Kewirausahaan Bisnis,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+030455975,keterampilan retorika dan presentasi publik,3,2,"3,5,7",Matkul Pengayaan,Dapat diambil di semester 3/5/7,Tidak Ada,
+03045107,Islam untuk Disiplin Ilmu (IDI),6,2,6,MKWU / AIK,Wajib Semester 6,Tidak Ada,
+03045035,Riset Teknologi Informasi,6,2,6,Metodologi & Riset,Wajib Semester 6,Statistika dan Probabilitas,03045015
+03045036,Praktik Kerja,6,2,6,Praktik / Magang,Syarat kelulusan & SKS > 100,Telah mengambil > 100 SKS,
+03045054,Pengujian dan Integrasi Sistem,6,2,6,Manajemen & Sistem Informasi,Wajib Semester 6,Analisis dan Perancangan Sistem Informasi,03045047
+03045055,Praktikum Pengujian dan Integrasi Sistem,6,1,6,Manajemen & Sistem Informasi,Wajib Semester 6,Analisis dan Perancangan Sistem Informasi,03045047
+03045099,Kecerdasan Buatan,6,2,6,Inti Teknologi & Pemrograman,Wajib Semester 6,"Algoritma, Struktur Data, dan Matematika Diskrit","03045012,03045018,03045024"
+03045066,MK Pilihan Genap (e-Gov / GIS / e-Edu),6,2,6,Pilihan Prodi,Pilih salah satu MK Pilihan Genap,Tidak Ada,
+03045062,Data Science (Peminatan A - KB),6,3,6,Peminatan Kecerdasan Bisnis,Peminatan Kecerdasan Bisnis,Kecerdasan Bisnis,
+03045064,Sistem Manajemen Pengetahuan (Peminatan B - MSI),6,3,6,Peminatan Manajemen SI,Peminatan Manajemen Sistem Informasi,Manajemen Sistem Informasi,
+03045037,Kewirausahaan,7,3,7,Kewirausahaan,Wajib Semester 7,Tidak Ada,
+03045057,Audit System and IT Governance,7,3,7,Manajemen & Sistem Informasi,Wajib Semester 7,Manajemen Proyek dan Perubahan,03045016
+03045058,Seminar Capstone Project,7,2,7,Metodologi & Capstone,Wajib Semester 7,Analisis dan Perancangan Sistem Informasi,03045047
+03045059,Sistem Pendukung Keputusan dan Eksekutif,7,3,7,Manajemen & Sistem Informasi,Wajib Semester 7,Sistem Informasi Manajemen,03045050
+03045071,Teknologi dan Manajemen Cloud (MK Pilihan Gasal),7,2,7,Pilihan Prodi,Pilihan Gasal (pilih salah satu),Tidak Ada,
+03045073,Financial Technology (MK Pilihan Gasal),7,2,7,Pilihan Prodi,Pilihan Gasal (pilih salah satu),Tidak Ada,
+03045072,Enterprise Resource Planning - ERP (MK Pilihan Gasal),7,2,7,Pilihan Prodi,Pilihan Gasal (pilih salah satu),Tidak Ada,
+03045061,Riset Operasi (Peminatan A - KB),7,3,7,Peminatan Kecerdasan Bisnis,Peminatan Kecerdasan Bisnis,Kecerdasan Bisnis,
+03045063,Manajemen Resiko TI (Peminatan B - MSI),7,3,7,Peminatan Manajemen SI,Peminatan Manajemen Sistem Informasi,Manajemen Sistem Informasi,
+03045100,Big Data,7,3,7,Inti Teknologi & Pemrograman,Wajib Semester 7,Sistem Basis Data,03045029
+03045038,Skripsi,8,6,8,Tugas Akhir / Skripsi,Tugas Akhir Kelulusan,"1. Menempuh minimum 75% SKS total
+2. Nilai D maksimal 1 MK
+3. IPK Minimal 2.75
+4. Telah mengikuti Praktik Kerja (PK)
+5. Lulus Ujian Proposal",03045036

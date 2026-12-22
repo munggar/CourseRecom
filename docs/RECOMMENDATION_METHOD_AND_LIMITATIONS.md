@@ -12,7 +12,8 @@ CourseRecom adalah **sistem pendukung keputusan akademik (Decision Support Syste
 
 - Import katalog membaca `Jenis_MK` ke kategori mata kuliah dan mempertahankan kolom keterangan sebagai deskripsi.
 - Mata kuliah dengan jenis **Matkul Pengayaan** (termasuk label `Pengayaan / Soft Skill`) dapat menjadi rekomendasi pilihan jika aturan prasyarat, nilai, semester, SKS, serta kapasitas mengizinkan.
-- Mata kuliah berjenis **Peminatan Kecerdasan Bisnis** atau **Peminatan Manajemen SI** dapat menjadi rekomendasi hanya ketika jenisnya cocok dengan peminatan mahasiswa. Label legacy **Manajemen Sistem Informasi** dipetakan ke peminatan STI Manajemen Teknologi Informasi.
+- Peminatan STI bawaan adalah **Manajemen Sistem Informasi** dan **Kecerdasan Bisnis**. Label lama **Manajemen Teknologi Informasi** dinormalisasi menjadi **Manajemen Sistem Informasi**. Mata kuliah peminatan mengikuti pilihan mahasiswa.
+- Dalam konfigurasi bawaan, nilai D termasuk lulus. Nilai E dan F belum lulus. SKS yang pernah lulus hanya dihitung sekali. IPK riwayat tanpa pengulangan mengikuti rata-rata IPS. Untuk riwayat dengan pengulangan, IPK menggunakan nilai terakhir setiap kode dengan bobot SKS.
 - Jenis katalog lain tidak ditawarkan sebagai pilihan/rekomendasi mahasiswa. Mata kuliah wajib tetap dikeluarkan dari pilihan.
 - Keterangan `Wajib Semester N` menentukan penguncian wajib untuk semester target N. Label wajib pada semester lain tidak otomatis mengunci mata kuliah untuk semester ini. Backend menghitung ulang status tersebut saat menyusun rekomendasi, memvalidasi KRS, dan menyerialisasi KRS lama.
 

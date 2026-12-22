@@ -25,6 +25,7 @@ class User(Base):
     kuota_sks = Column(Integer, nullable=True)
     interests = Column(String(255), nullable=True)
     advisor_id = Column(Integer, ForeignKey('users.id'), nullable=True, index=True)
+    proposal_passed_at = Column(DateTime, nullable=True)
     records = relationship('StudentRecord', back_populates='student')
 
 
@@ -37,6 +38,7 @@ class Course(Base):
     semester = Column(Integer, nullable=False)
     available_semesters = Column(String(40), nullable=True)
     category = Column(String(60), nullable=False)
+    program_study = Column(String(120), nullable=True)
     description = Column(Text, nullable=True)
     default_class_name = Column(String(40), nullable=True)
     default_lecturer_name = Column(String(180), nullable=True)

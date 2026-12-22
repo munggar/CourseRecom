@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { ToastItem, AnimatedDonut, SemesterCourseChart, GuideStep } from './components/SharedDashboardComponents';
 import { GUIDE_SECTIONS } from './data/guideSections';
 import { formatWibDateTime } from './utils/formatDateTime';
+import { GRADE_POINTS, isMandatoryCourse, khsGpa } from './utils/academic';
 import {
   INTEREST_OPTIONS,
   PROGRAM_INTERESTS,
@@ -48,7 +49,7 @@ const IS_PRODUCTION_ENVIRONMENT = String(import.meta.env.VITE_ENVIRONMENT || '')
 const INITIAL_YEAR = new Date().getFullYear();
 const DEFAULT_ACADEMIC_YEAR = `${INITIAL_YEAR}/${INITIAL_YEAR + 1}`;
 
-function calculateIpkFromSemesterIps(semesters, currentSemester) {
+function calculateKhsGpa(semesters, currentSemester) {
   const count = Number(currentSemester);
   if (!Number.isInteger(count) || count < 1) return null;
   const indexed = new Map((semesters || []).map((item) => [Number(item.semester), item.ip_semester]));
@@ -60,7 +61,8 @@ function calculateIpkFromSemesterIps(semesters, currentSemester) {
     if (!Number.isFinite(value) || value < 0 || value > 4) return null;
     values.push(value);
   }
-  return Number((values.reduce((total, value) => total + value, 0) / values.length).toFixed(2));
+  const average = Number((values.reduce((total, value) => total + value, 0) / values.length).toFixed(2));
+  return khsGpa(semesters.flatMap(item => item.courses || []), average);
 }
 
 function normalizeKhsPreview(preview) {
@@ -104,18 +106,6 @@ const RECOMMENDATION_FACTOR_HINTS = {
   curriculum: 'Memastikan mata kuliah memang ditawarkan pada semester target menurut katalog kurikulum.',
   course_pattern: 'Proporsi mahasiswa pembanding yang mengambil mata kuliah tersebut pada semester target.',
 };
-function isMandatoryCourse(course) {
-  if (typeof course.mandatory === 'boolean') return course.mandatory;
-  const category = String(course.category || '');
-  const description = String(course.description || '');
-  if (/\bwajib\b/i.test(category)) return true;
-  const requiredLabels = [...description.matchAll(/\bwajib\b(?:\s+semester\s+(\d+))?/gi)];
-  if (!requiredLabels.length) return false;
-  const courseSemester = Number(course.semester);
-  return requiredLabels.some((match) => !match[1]
-    || !Number.isFinite(courseSemester)
-    || Number(match[1]) === courseSemester);
-}
 
 function toastTypeFor(message) {
   const normalized = message.toLowerCase();
@@ -166,6 +156,10 @@ async function apiRequest(path, options = {}) {
       : detail && typeof detail === 'object'
         ? detail.msg || JSON.stringify(detail)
         : detail || (typeof data === 'object' && data !== null ? data.message : data) || 'Permintaan gagal';
+    const retryAfter = Number(response.headers.get('Retry-After'));
+    if (response.status === 429 && retryAfter > 0) {
+      throw new Error('Terlalu banyak percobaan. Coba lagi dalam ' + Math.ceil(retryAfter / 60) + ' menit.');
+    }
     throw new Error(message);
   }
 
@@ -356,7 +350,7 @@ function App() {
     [recommendationResult.recommendations],
   );
   const mandatoryRecommendations = useMemo(
-    () => recommendationResult.mandatory_courses || recommendations.filter(isMandatoryCourse),
+    () => recommendationResult.mandatory_courses || recommendations.filter(course => isMandatoryCourse(course)),
     [recommendationResult.mandatory_courses, recommendations],
   );
   const optionalRecommendations = useMemo(
@@ -635,7 +629,10 @@ function App() {
       ...course,
     }));
     const requiredCodes = new Set(requiredCourses.map((course) => course.code));
-    const optionalDraftCourses = storedDraftCourses.filter((course) => !requiredCodes.has(course.code));
+    const optionalDraftCourses = storedDraftCourses.filter((course) => (
+      !requiredCodes.has(course.code)
+      && (!course.semester || Number(course.semester) === recommendationResult.target_semester)
+    ));
 
     return [...requiredCourses, ...optionalDraftCourses];
   }, [
@@ -690,11 +687,12 @@ function App() {
       && user?.role === 'mahasiswa'
       && profile
       && !profile.khs_confirmed
+      && recommendationResult.target_semester !== 1
     ) {
       return deferToast('Unggah dan konfirmasi KHS lengkap dalam format PDF atau gambar untuk mendapatkan rekomendasi.', 'info');
     }
     return undefined;
-  }, [deferToast, profile, user, view]);
+  }, [deferToast, profile, recommendationResult.target_semester, user, view]);
 
   useEffect(() => {
     if (view === 'rekomendasi' && profile && recommendationResult.status !== 'ready') {
@@ -967,6 +965,8 @@ function App() {
       });
 
       const me = await apiRequest('/auth/me');
+      setShowLoginPassword(false);
+      setForm({ username: '', password: '' });
       setDashboardDataLoaded(false);
       setUser(me);
       setShowPasswordSuggestion(authResult?.password_change_recommended === true);
@@ -1367,6 +1367,21 @@ function App() {
     }
   };
 
+  const verifyProposal = async (student) => {
+    const passed = !student.proposal_passed;
+    const action = passed ? 'Verifikasi kelulusan' : 'Cabut verifikasi kelulusan';
+    if (user?.role !== 'admin' || !window.confirm(`${action} ujian proposal ${student.full_name} (${student.nim}) sesuai berita acara?`)) return;
+    try {
+      const result = await apiRequest(`/admin/students/${encodeURIComponent(student.nim)}/proposal`, {
+        method: 'PUT', body: JSON.stringify({ passed }),
+      });
+      setMentees((list) => list.map((row) => row.nim === student.nim ? { ...row, ...result } : row));
+      pushToast('Status ujian proposal diperbarui.', 'success');
+    } catch (error) {
+      pushToast(error.message, 'error');
+    }
+  };
+
   const resetStudentPassword = async (student) => {
     if (user?.role !== 'admin' || !window.confirm(
       `Pastikan identitas ${student.full_name} (${student.nim}) sudah diverifikasi langsung sebelum mereset password. Lanjutkan?`,
@@ -1485,7 +1500,7 @@ function App() {
       const catalogCourse = curriculumCourses.find((course) => course.code === code);
       return mandatoryCodes.includes(code)
         || isMandatoryCourse(originalCourse || {})
-        || isMandatoryCourse(catalogCourse || {});
+        || isMandatoryCourse(catalogCourse || {}, sourcePlan.semester);
     });
     if (attemptedMandatoryCodes.length > 0) {
       setActionMessage(`Mata kuliah wajib terkunci dan tidak dapat dimasukkan sebagai pilihan perubahan: ${attemptedMandatoryCodes.join(', ')}.`);
@@ -1978,10 +1993,7 @@ function App() {
             ...course,
             [field]: value,
             ...(field === 'grade' ? {
-              grade_point: {
-                A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7,
-                'C+': 2.3, C: 2, 'C-': 1.7, D: 1, E: 0, F: 0,
-              }[value.trim().toUpperCase()] ?? null,
+              grade_point: GRADE_POINTS[value.trim().toUpperCase()] ?? null,
               numeric_grade: ({ A: 85, 'A-': 82, 'B+': 78, B: 75, 'B-': 72, 'C+': 68, C: 65, 'C-': 62, D: 50, E: 40, F: 30 })[value.trim().toUpperCase()] ?? '',
               numeric_grade_estimated: true,
             } : field === 'numeric_grade' ? { numeric_grade_estimated: false } : {}),
@@ -2116,7 +2128,7 @@ function App() {
       }));
       const currentSemester = Number(khsPreview.metadata.current_semester)
         || Math.max(...courses.map((course) => course.semester));
-      const calculatedIpk = calculateIpkFromSemesterIps(khsPreview.semesters, currentSemester);
+      const calculatedIpk = calculateKhsGpa(khsPreview.semesters, currentSemester);
       if (calculatedIpk === null) {
         setKhsError(`IPS wajib diisi untuk seluruh semester 1 sampai ${currentSemester} dengan nilai 0,00–4,00 sebelum KHS dikonfirmasi.`);
         return;
@@ -2160,7 +2172,7 @@ function App() {
       value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 4
     ));
     const calculatedIpk = completeIps
-      ? (currentIps.reduce((sum, value) => sum + Number(value), 0) / currentIps.length).toFixed(2)
+      ? khsGpa(document.courses, currentIps.reduce((sum, value) => sum + Number(value), 0) / currentIps.length).toFixed(2)
       : document.metadata?.ipk ?? '';
     setHistoryEditId(document.id);
     setHistoryEditDraft({
@@ -2182,7 +2194,7 @@ function App() {
         ...draft,
         ip_semesters,
         ipk: completeIps
-          ? (semesterValues.reduce((sum, item) => sum + Number(item), 0) / semesterValues.length).toFixed(2)
+          ? khsGpa(draft.courses, semesterValues.reduce((sum, item) => sum + Number(item), 0) / semesterValues.length).toFixed(2)
           : draft.ipk,
       };
     });
@@ -2227,7 +2239,7 @@ function App() {
       setHistoryEditId(null);
       setHistoryEditDraft(null);
       await refreshStudentData();
-      pushToast('Nilai angka, IPS, dan IPK yang dihitung dari rata-rata IPS berhasil diperbarui.', 'success');
+      pushToast('Nilai angka, IPS, dan IPK berhasil diperbarui.', 'success');
     } catch (error) {
       pushToast(error.message || 'Perubahan riwayat KHS gagal disimpan.', 'error');
     } finally {
@@ -2252,7 +2264,7 @@ function App() {
   const dashboardProfile = profile || user;
   const totalDraftSks = draftCourses.reduce((total, course) => total + Number(course.sks || 0), 0);
   const studentIpk = profile?.ipk ?? user?.ipk;
-  const kuotaSks = studentIpk == null ? 20 : studentIpk >= 3.35 ? 24 : studentIpk >= 3 ? 22 : 20;
+  const kuotaSks = recommendationResult.profile?.kuota_sks ?? (studentIpk == null ? 20 : studentIpk >= 3.35 ? 24 : studentIpk >= 3 ? 22 : 20);
   const approvedStudyPlan = studyPlans.find((plan) => (
     plan.status === 'approved'
     && recommendationResult.target_semester != null
@@ -2264,7 +2276,7 @@ function App() {
     const requiredByCode = new Map();
     for (const course of selectedKprsPlan.courses || []) {
       const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
-      if (isMandatoryCourse(course) || isMandatoryCourse(catalogCourse || {})) {
+      if (isMandatoryCourse(course) || isMandatoryCourse(catalogCourse || {}, selectedKprsPlan.semester)) {
         requiredByCode.set(course.code, { ...(catalogCourse || {}), ...course });
       }
     }
@@ -2284,15 +2296,14 @@ function App() {
   const latestStudyPlan = studyPlans[0] || null;
   const curriculumBySemester = Array.from({ length: 8 }, (_, index) => {
     const semester = index + 1;
-    return {
-      semester,
-      courses: curriculumCourses.filter((course) => (
+    const courses = curriculumCourses.filter((course) => (
         (course.available_semesters || String(course.semester))
           .split(',')
           .map((value) => Number(value.trim()))
           .includes(semester)
-      )),
-    };
+    ));
+    const mandatory = courses.filter((course) => isMandatoryCourse(course, semester));
+    return { semester, courses, mandatory };
   });
   const totalCurriculumSks = curriculumCourses.reduce((total, course) => total + Number(course.sks || 0), 0);
   const navigationItems = [
@@ -2357,7 +2368,7 @@ function App() {
       return;
     }
     setDraftScheduleWarning('');
-    setDraftCourses((currentDraft) => currentDraft.filter(isMandatoryCourse));
+    setDraftCourses((currentDraft) => currentDraft.filter(course => isMandatoryCourse(course)));
   };
 
   const submitStudyPlan = async () => {
@@ -2509,11 +2520,12 @@ function App() {
               {curriculumCourses.length === 0 && !curriculumError && (
                 <p className="notice">Data kurikulum belum tersedia. Silakan hubungi admin program studi.</p>
               )}
-              {curriculumBySemester.map(({ semester, courses }) => (
+              {curriculumBySemester.map(({ semester, courses, mandatory }) => (
                 <section className="history-document curriculum-semester" key={semester}>
                   <div className="preview-header">
                     <div>
                       <h3>Semester {semester}</h3>
+                      {mandatory.length > 0 && <p>{mandatory.length} mata kuliah wajib · {mandatory.reduce((total, course) => total + Number(course.sks), 0)} SKS wajib</p>}
                       <p className="muted">{courses.reduce((total, course) => total + Number(course.sks || 0), 0)} SKS ditawarkan</p>
                     </div>
                     <span className="status-pill status-pending">{courses.length} mata kuliah</span>
@@ -2620,14 +2632,14 @@ function App() {
                     min="0"
                     max="4"
                     step="0.01"
-                    value={calculateIpkFromSemesterIps(
+                    value={calculateKhsGpa(
                       khsPreview.semesters,
                       Number(khsPreview.metadata.current_semester) || Math.max(...khsPreview.semesters.map((item) => Number(item.semester))),
                     ) ?? ''}
                     readOnly
                     aria-readonly="true"
                   />
-                  <small className="muted">Rata-rata IPS seluruh semester, dihitung otomatis saat IPS berubah.</small>
+                  <small className="muted">IPK mengikuti rata-rata IPS. Jika ada pengulangan, IPK memakai nilai terakhir tiap mata kuliah dengan bobot SKS.</small>
                 </label>
               </div>
               <div className="semester-summary">
@@ -2856,6 +2868,9 @@ function App() {
                         </button>
                       </td>
                       <td>
+                        <button className="btn outline" type="button" onClick={() => verifyProposal(student)}>
+                          {student.proposal_passed ? 'Cabut verifikasi proposal' : 'Verifikasi lulus proposal'}
+                        </button>
                         <button
                           className="btn outline"
                           type="button"
@@ -2928,7 +2943,7 @@ function App() {
               <div className="recommendation-heading">
                 <div>
                   <strong>{plan.student_name} ({plan.student_nim})</strong>
-                  <p className="muted">Semester {plan.semester} · {plan.courses.length} mata kuliah · diajukan {new Date(plan.created_at).toLocaleDateString('id-ID')}</p>
+                  <p className="muted">Semester {plan.semester} · {plan.courses.length} mata kuliah · diajukan {formatWibDateTime(plan.submitted_at ?? plan.created_at)} WIB</p>
                 </div>
                 <span className="status-pill status-menunggu">Menunggu review</span>
               </div>
@@ -3047,7 +3062,7 @@ function App() {
                 <div>
                   <h3>{plan.student_name} · {plan.student_nim}</h3>
                   <p className="muted">Semester {plan.semester} · IPK {plan.student_ipk ?? '—'} · Peminatan {canonicalizeInterests(plan.student_interests || '').replaceAll(',', ', ') || 'belum dipilih'}</p>
-                  <p className="muted">Diajukan {formatWibDateTime(plan.created_at)} · diperbarui {formatWibDateTime(plan.updated_at)}</p>
+                  <p className="muted">Diajukan {formatWibDateTime(plan.submitted_at ?? plan.created_at)} WIB · diperbarui {formatWibDateTime(plan.updated_at)} WIB</p>
                 </div>
                 <span className={`status-pill ${plan.status === 'approved' ? 'status-disetujui' : plan.status === 'revision_requested' ? 'status-perhatian' : 'status-menunggu'}`}>
                   {plan.status === 'approved' ? 'Disetujui' : plan.status === 'revision_requested' ? 'Perlu revisi' : 'Menunggu review'}
@@ -3140,7 +3155,9 @@ function App() {
           <h2>Halo, {dashboardProfile.full_name} | NIM {dashboardProfile.nim}</h2>
           {!profile?.khs_confirmed && (
             <div className="khs-prompt">
-              <button className="btn primary" type="button" onClick={() => setView('khs')}>Unggah KHS lengkap untuk memulai</button>
+              {recommendationResult.target_semester === 1
+                ? <button className="btn primary" type="button" onClick={() => setView('rekomendasi')}>Susun KRS semester 1</button>
+                : <button className="btn primary" type="button" onClick={() => setView('khs')}>Unggah KHS lengkap untuk memulai</button>}
             </div>
           )}
           <p className="muted">{profile?.program_study || 'Program studi belum diidentifikasi dari KHS'}</p>
@@ -3221,7 +3238,7 @@ function App() {
                     const catalogCourse = curriculumCourses.find((item) => item.code === course.code);
                     return !requiredCodes.has(course.code)
                       && !isMandatoryCourse(course)
-                      && !isMandatoryCourse(catalogCourse || {});
+                      && !isMandatoryCourse(catalogCourse || {}, selectedPlan.semester);
                   }).map((course) => course.code);
                   setKprsDraft((previous) => ({ ...previous, planId: nextId, courses: optionalCodes.join(', ') }));
                   setKprsClassSelections(Object.fromEntries((selectedPlan?.courses || []).filter((course) => course.class_id).map((course) => [course.code, Number(course.class_id)])));
@@ -3299,7 +3316,7 @@ function App() {
               <div className="profile-summary">
                 <strong>{profile?.full_name}</strong><span>NIM {profile?.nim}</span>
                 <span>{profile?.program_study || 'Program studi belum diisi'}</span>
-                <span>Semester {profile?.current_semester} → {profile?.target_semester}</span>
+                <span>Semester {recommendationResult.target_semester}</span>
                 <span>IPK {profile?.ipk ?? '—'} · {profile?.total_sks} SKS · Minat: {profile?.interests || 'Belum diisi'}</span>
               </div>
               {recommendationResult.model && (
@@ -3476,6 +3493,7 @@ function App() {
                       <div className="draft-course-main">
                         <strong>{course.code} — {course.name} ({course.sks} SKS)</strong>
                         {mandatory && <span className="mandatory-status">WAJIB · OTOMATIS</span>}
+                        {course.reason_block && <small role="alert">{course.reason_block}</small>}
                         {(() => {
                           const sections = studentClasses.filter((section) => section.course_code === course.code);
                           if (!sections.length) {
@@ -3545,8 +3563,8 @@ function App() {
                     <p className="muted">Nilai angka yang ditandai perkiraan bukan nilai asli pada KHS. Silakan edit jika memiliki nilai resmi.</p>
                   </div>
                   {!editing && <button className="btn outline" type="button" onClick={() => beginHistoryEdit(doc)}>Edit nilai & IPK</button>}</div>
-                  <label>IPK {editing ? <input type="number" min="0" max="4" step="0.01" value={historyEditDraft.ipk} readOnly={doc.semesters.length > 0 && doc.semesters.every((semester) => historyEditDraft.ip_semesters[String(semester.semester)] !== '' && Number.isFinite(Number(historyEditDraft.ip_semesters[String(semester.semester)])) && Number(historyEditDraft.ip_semesters[String(semester.semester)]) >= 0 && Number(historyEditDraft.ip_semesters[String(semester.semester)]) <= 4)} title="IPK dihitung otomatis dari rata-rata IPS seluruh semester." onChange={(event) => setHistoryEditDraft((draft) => ({ ...draft, ipk: event.target.value }))} /> : <strong>{doc.metadata?.ipk ?? '—'}</strong>}</label>
-                  {editing && <small className="muted">IPK dihitung otomatis dari rata-rata IPS. Perbarui IPS semester untuk memperbarui IPK.</small>}
+                  <label>IPK {editing ? <input type="number" min="0" max="4" step="0.01" value={historyEditDraft.ipk} readOnly={doc.semesters.length > 0 && doc.semesters.every((semester) => historyEditDraft.ip_semesters[String(semester.semester)] !== '' && Number.isFinite(Number(historyEditDraft.ip_semesters[String(semester.semester)])) && Number(historyEditDraft.ip_semesters[String(semester.semester)]) >= 0 && Number(historyEditDraft.ip_semesters[String(semester.semester)]) <= 4)} title="IPK dihitung dari riwayat akademik." onChange={(event) => setHistoryEditDraft((draft) => ({ ...draft, ipk: event.target.value }))} /> : <strong>{doc.metadata?.ipk ?? '—'}</strong>}</label>
+                  {editing && <small className="muted">IPK mengikuti rata-rata IPS. Jika ada pengulangan, IPK memakai nilai terakhir tiap mata kuliah dengan bobot SKS.</small>}
                   {doc.semesters.map((semester) => (
                     <div key={semester.semester} className="history-semester">
                       <h4>Semester {semester.semester} · {semester.courses.length} mata kuliah</h4>
@@ -4428,13 +4446,13 @@ function App() {
             <>
               <form className="form-grid" onSubmit={login}>
                 <label>
-                  <span className="muted">NIM atau Username</span>
-                  <input autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
+                  <span className="muted">NIM, NIP, username, atau email</span>
+                  <input required autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
                 </label>
                 <label>
                   <span className="muted">Password</span>
                   <div className="password-input-wrap">
-                    <input aria-label="Password" type={showLoginPassword ? 'text' : 'password'} autoComplete="current-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                    <input required aria-label="Password" type={showLoginPassword ? 'text' : 'password'} autoComplete="current-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
                     <button className="password-toggle" type="button" aria-label={showLoginPassword ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShowLoginPassword((visible) => !visible)}>
                       {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
@@ -4444,7 +4462,7 @@ function App() {
                   {loading ? 'Memproses...' : 'Masuk'}
                 </button>
               </form>
-              <p className="muted" style={{ marginTop: 12 }}>Akun mahasiswa dibuat oleh Admin Prodi. Password awal akun baru adalah <strong>uhamka123</strong>. Jika ingin mengganti password, gunakan menu Lupa Password. Jika lupa password dan password awal sudah tidak berlaku, minta password sementara kepada Admin Prodi.</p>
+              <p className="muted" style={{ marginTop: 12 }}>Mahasiswa menggunakan NIM, dosen menggunakan NIP, dan admin menggunakan username. Jika belum memiliki akun atau lupa password, hubungi Admin Prodi.</p>
               <button className="btn outline" type="button" onClick={() => { setRecoveryDraft((previous) => ({ ...previous, nim: form.username.trim() })); setAuthMode('forgot'); setLoginError(''); }}>Lupa Password</button>
             </>
           )}

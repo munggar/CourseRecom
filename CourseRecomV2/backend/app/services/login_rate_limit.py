@@ -15,7 +15,11 @@ _lock = Lock()
 def _keys(request: Request, identity: str) -> tuple[str, str]:
     ip = request.client.host if request.client else 'unknown'
     normalized = identity.strip().casefold()[:120] or 'unknown'
-    return f'login-ip:{ip}', f'login-identity:{ip}:{normalized}'
+    # Use the matched route template, never the caller-supplied URL or NIM.
+    # An Admin reset should not consume a student's login attempts on a shared IP.
+    route = getattr(request, 'scope', {}).get('route')
+    operation = getattr(route, 'path', 'login')
+    return f'{operation}:ip:{ip}', f'{operation}:identity:{ip}:{normalized}'
 
 
 def check_login_attempt(request: Request, identity: str) -> None:
@@ -36,7 +40,7 @@ def record_login_failure(request: Request, identity: str) -> None:
 
 
 def record_sensitive_operation(request: Request, identity: str) -> None:
-    """Count authenticated but sensitive operations against the same IP cooldown."""
+    """Apply the configured cooldown to authenticated operations on this route."""
     _record_attempt(request, identity)
 
 

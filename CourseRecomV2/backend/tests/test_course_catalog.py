@@ -30,6 +30,26 @@ def test_xlsx_catalog_maps_indonesian_columns_prerequisites_and_repeated_semeste
     assert communication['description'] == 'Dapat diambil'
 
 
+def test_admin_catalog_preserves_semester_notes_and_exact_practicum_prerequisite():
+    from app.services.recommendation import is_mandatory_course
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(['SEMESTER 1', 'Kode_MK', 'Nama_MK', 'Jenis_MK', 'Bobot_MK', 'Prasyarat_MK', None])
+    sheet.append(['Semester 3', '03045032', 'Pemrograman Web', 'Inti', 2, '', 'Wajib Semester 3'])
+    sheet.append(['Semester 3', '03045033', 'Praktikum Pemrograman Web', 'Inti', 1, '', 'Wajib Semester 3'])
+    sheet.append(['SEMESTER 5'])
+    sheet.append(['Semester 5', '03045052', 'Praktikum Mobile Application', 'Inti', 1,
+                  'Praktikum Pemrograman Web', 'Wajib Semester 5'])
+    content = BytesIO()
+    workbook.save(content)
+    courses, _ = parse_course_catalog(content.getvalue(), 'admin.xlsx')
+    mobile = next(item for item in courses if item['code'] == '03045052')
+    assert mobile['prerequisite_codes'] == '03045033'
+    assert is_mandatory_course(mobile, 5)
+    assert not is_mandatory_course(mobile, 6)
+
+
 def test_csv_catalog_import_keeps_merge_behavior():
     content = (
         'code,name,sks,semester,category,description,prerequisite_codes\n'

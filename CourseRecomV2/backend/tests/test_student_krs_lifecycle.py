@@ -26,6 +26,8 @@ def test_student_can_submit_krs_and_receive_official_pdf_after_advisor_approval(
     advisor_nim = f'E2EDOS{suffix}'
     mandatory_code = f'E2E{suffix}01'
     previous_code = f'E2E{suffix}PRE'
+    required = {mandatory_code, '03045105', '03045103', '03045022', '03045023', '03045024',
+                '03045025', '03045041', '03045042', '03045004'}
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     old_setting_values = {}
     client = None
@@ -73,6 +75,9 @@ def test_student_can_submit_krs_and_receive_official_pdf_after_advisor_approval(
         db.add_all([advisor, student, course])
         db.flush()
         student.advisor_id = advisor.id
+        db.add_all(StudentRecord(student_id=student.id, course_code=code, grade='A',
+                                 semester=1, sks=2, is_passed=True)
+                   for code in ('03045102', '03045018', '03045040'))
         db.add(StudentRecord(
             student_id=student.id,
             course_code=previous_code,
@@ -177,12 +182,12 @@ def test_student_can_submit_krs_and_receive_official_pdf_after_advisor_approval(
             submitted = client.post(
                 '/api/mahasiswa/rencana-studi',
                 headers=student_headers,
-                json={'course_codes': [mandatory_code], 'class_selections': {}},
+                json={'course_codes': sorted(required), 'class_selections': {}},
             )
             assert submitted.status_code == 201, submitted.text
             plan_id = submitted.json()['id']
             assert submitted.json()['status'] == 'pending'
-            assert [item['code'] for item in submitted.json()['courses']] == [mandatory_code]
+            assert {item['code'] for item in submitted.json()['courses']} == required
 
             # A Dosen PA from another account must not be able to review the plan.
             unauthorized_review = client.patch(

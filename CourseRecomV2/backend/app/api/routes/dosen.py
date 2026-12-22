@@ -1,10 +1,11 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Session
 
 from app.deps import get_db, require_roles
-from app.models import AdvisorCourseFeedback, Course, KhsDocument, KrsDocument, KprsRequest, StudyPlan, User
+from app.models import AdvisorCourseFeedback, AuditLog, Course, KhsDocument, KrsDocument, KprsRequest, StudyPlan, User
 from fastapi.responses import Response
 from app.schemas import KprsReview, StudyPlanReview
 from app.services.academic import class_selection_map, validate_course_selection
@@ -14,6 +15,7 @@ from app.services.capacity import (
     begin_capacity_transaction,
     lock_capacity_courses,
 )
+from app.services.recommendation import is_mandatory_course
 from app.services.time_utils import utc_now_naive, utc_isoformat
 from app.services.validation import assert_kprs_period_open, assert_krs_period_open
 
@@ -54,8 +56,21 @@ def list_study_plans(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles('dosen')),
 ):
+    # Autosave can create a draft days before the student actually submits it.
+    last_submission = (
+        db.query(func.max(AuditLog.created_at))
+        .filter(
+            AuditLog.entity_type == 'study_plan',
+            AuditLog.entity_id == cast(StudyPlan.id, String),
+            AuditLog.actor_id == StudyPlan.student_id,
+            AuditLog.action.in_(['study_plan_submitted', 'study_plan_resubmitted']),
+            AuditLog.created_at >= StudyPlan.created_at,
+        )
+        .correlate(StudyPlan)
+        .scalar_subquery()
+    )
     plans_query = (
-        db.query(StudyPlan, User)
+        db.query(StudyPlan, User, last_submission)
         .join(User, StudyPlan.student_id == User.id)
         .filter(User.role == 'mahasiswa')
         .filter(User.advisor_id == current_user.id)
@@ -78,9 +93,10 @@ def list_study_plans(
             'status': plan.status,
             'advisor_note': plan.advisor_note,
             'created_at': utc_isoformat(plan.created_at),
+            'submitted_at': utc_isoformat(submitted_at or plan.created_at),
             'updated_at': utc_isoformat(plan.updated_at),
         }
-        for plan, student in plans
+        for plan, student, submitted_at in plans
     ]
 
 
@@ -126,10 +142,7 @@ def review_study_plan(
             course_data = stored_by_code[code]
             if (
                 course_data.get('mandatory')
-                or (course and (
-                    'wajib' in str(course.category or '').lower()
-                    or 'wajib' in str(course.description or '').lower()
-                ))
+                or (course and is_mandatory_course(course, plan.semester))
             ):
                 raise HTTPException(status_code=422, detail=f'Mata kuliah wajib {code} tidak boleh ditolak secara manual.')
     if payload.status == 'approved':

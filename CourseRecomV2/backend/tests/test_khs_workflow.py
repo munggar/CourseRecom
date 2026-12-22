@@ -37,7 +37,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
     nim = 'TESTKHS9001'
     db = SessionLocal()
     db.query(Course).filter(Course.code.in_([
-        'TST301', 'TST302', 'TST305', 'TST306', '03045026', 'TST309',
+        'TST301', 'TST302', 'TST305', 'TST306', '09045026', 'TST309',
         'TST308', 'TST303', 'TST304',
     ])).delete(synchronize_session=False)
     db.query(User).filter(User.nim.in_([nim, 'TESTPEER9001'])).delete(synchronize_session=False)
@@ -78,12 +78,12 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
         prerequisite_codes='PRE003',
     )
     jaringan_course = Course(
-        code='03045026', name='Jaringan Komputer dan Komunikasi Data', sks=3,
+        code='09045026', name='Jaringan Komputer dan Komunikasi Data', sks=3,
         semester=3, category='Jaringan',
     )
     jaringan_prereq_course = Course(
         code='TST309', name='Kursus dengan Prasyarat Jaringan', sks=3, semester=3,
-        category='Matkul Pengayaan Jaringan', prerequisite_codes='03045026',
+        category='Matkul Pengayaan Jaringan', prerequisite_codes='09045026',
     )
     failed_repeat_course = Course(
         code='TST308', name='Kursus yang Harus Diulang', sks=3, semester=3, category='Matkul Pengayaan',
@@ -143,7 +143,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
                         {'semester': 1, 'code': 'TST303', 'name': 'Kursus Pernah Lulus', 'sks': 3, 'grade': 'B', 'numeric_grade': 80, 'grade_point': 3},
                         {'semester': 1, 'code': 'PRE002', 'name': 'Prasyarat Nilai D', 'sks': 3, 'grade': 'D', 'numeric_grade': 60, 'grade_point': 1},
                         {'semester': 1, 'code': 'PRE003', 'name': 'Prasyarat Nilai E', 'sks': 3, 'grade': 'E', 'numeric_grade': 40, 'grade_point': 0},
-                        {'semester': 1, 'code': '030450026', 'name': 'Jaringan Komp. & Kom.Data', 'sks': 3, 'grade': 'A', 'numeric_grade': 90, 'grade_point': 4},
+                        {'semester': 1, 'code': '090450026', 'name': 'Jaringan Komp. & Kom.Data', 'sks': 3, 'grade': 'A', 'numeric_grade': 90, 'grade_point': 4},
                         {'semester': 1, 'code': 'TST308', 'name': 'Kursus yang Harus Diulang', 'sks': 3, 'grade': 'E', 'numeric_grade': 40, 'grade_point': 0},
                         {'semester': 1, 'code': 'OTHER0', 'name': 'Kursus Lain', 'sks': 3, 'grade': 'C', 'numeric_grade': 70, 'grade_point': 2},
                     ],
@@ -379,7 +379,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
         db.query(StudentRecord).filter(StudentRecord.student_id == peer_id).delete()
         db.query(Course).filter(Course.code.in_([
             'TST301', 'TST302', 'TST303', 'TST304', 'TST305', 'TST306',
-            'TST308', 'TST309', '03045026',
+            'TST308', 'TST309', '09045026',
         ])).delete(synchronize_session=False)
         db.query(AuditLog).filter(AuditLog.actor_id.in_([student_id, peer_id])).delete(
             synchronize_session=False,

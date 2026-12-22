@@ -261,7 +261,7 @@ def test_roster_import_links_matching_legacy_account_without_changing_password()
         client.close()
 
 
-def test_admin_roster_import_repairs_legacy_review_account_without_rotating_credentials():
+def test_admin_roster_import_repairs_legacy_review_account_without_rotating_credentials(monkeypatch):
     nim = f'LEGACYREVIEW{uuid4().hex[:6]}'
     old_password = 'legacy-review-password-123'
     old_password_hash = get_password_hash(old_password)
@@ -302,6 +302,15 @@ def test_admin_roster_import_repairs_legacy_review_account_without_rotating_cred
         ))
         db.commit()
         db.close()
+
+        monkeypatch.setattr(settings, 'environment', 'production')
+        credentials = {'username': nim, 'password': old_password}
+        assert client.post('/api/auth/login', json=credentials).status_code == 401
+        old_token = create_access_token(nim, 'mahasiswa', old_token_version)
+        assert client.get('/api/auth/me', headers={'Authorization': f'Bearer {old_token}'}).status_code == 401
+        assert client.post('/api/auth/password/recover', json={
+            'nim': nim, 'current_password': old_password, 'new_password': 'new-password-2026',
+        }).status_code == 400
 
         imported = client.post(
             '/api/admin/student-roster/import',
@@ -415,13 +424,19 @@ def test_admin_password_reset_rotates_only_verified_roster_account():
 
         # Isolate the limiter assertion from the login/recovery steps above.
         reset_login_rate_limit_state()
-        # Repeated sensitive resets share the configured IP cooldown with login throttling.
+        # Repeated resets have their own limit, independent of login on the same IP.
         for _ in range(settings.login_rate_limit_attempts):
             repeated = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
             assert repeated.status_code == 200, repeated.text
         blocked = client.post(f'/api/admin/students/{nim}/reset-password', headers=headers)
         assert blocked.status_code == 429
         assert int(blocked.headers['retry-after']) > 0
+        for _ in range(settings.login_rate_limit_attempts):
+            login = client.post('/api/auth/login', json={'username': nim, 'password': 'incorrect-password'})
+            assert login.status_code == 401
+        blocked_login = client.post('/api/auth/login', json={'username': nim, 'password': 'incorrect-password'})
+        assert blocked_login.status_code == 429
+        assert int(blocked_login.headers['retry-after']) > 0
     finally:
         if student_id is not None:
             db = SessionLocal()

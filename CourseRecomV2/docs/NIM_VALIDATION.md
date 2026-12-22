@@ -14,8 +14,8 @@ These public pages do not document an authorized identity-verification API for C
 
 ## Current validation source
 
-The Admin-imported `student_roster_entries` table is the trusted CourseRecom source. For self-registration the backend requires exact NIM equality and matches normalized full name, canonical program name and exact angkatan, then checks that the record is active, in self-registration mode, eligible, in an eligible academic status, and not already linked. Registration is throttled and an eligibility row is consumed only when the account and roster link commit successfully.
+Public registration is disabled (HTTP 410). Admin Prodi imports the official student roster. Production login, existing sessions and password recovery require an active roster entry linked to the same NIM and user ID, with source `admin_import` and a verification timestamp.
 
-The source workbook must come from an authorized campus/prodi process. A record awaiting Admin confirmation is not currently accepted as eligible. If an unlinked account matches the imported identity, Admin import links it while preserving its password; a mismatch is rejected for manual review.
+Migration-only links do not establish official enrollment. An authorized administrator must import the verified roster to reconcile legacy accounts. Matching accounts retain their credentials.
 
 The rector decree reference `959_A.07.05_2018` was not treated as a technical NIM specification or API authorization. An administrator should validate the policy text and applicability with the university before changing eligibility rules.

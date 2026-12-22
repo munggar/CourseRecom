@@ -175,7 +175,8 @@ def _parse_uhamka_histori_line(line: str) -> dict | None:
 
 def _parse_course_line(line: str) -> dict | None:
     fields = [field.strip() for field in line.split('|')]
-    if len(fields) >= 4 and fields[0].strip().isdigit():
+    # A numeric course code can be the first column. Only strip a short row number.
+    if len(fields) >= 5 and re.fullmatch(r'\d{1,3}[.)]?', fields[0]):
         fields = fields[1:]
     if len(fields) >= 4 and re.fullmatch(
         r'(?:[A-Z][A-Z0-9./-]{1,}|[0-9]{6,})',

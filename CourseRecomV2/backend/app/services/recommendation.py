@@ -6,8 +6,13 @@ from collections import defaultdict
 from sqlalchemy.orm import Session, load_only
 
 from app.config import settings
-from app.models import AdvisorCourseFeedback, Course, KhsDocument, RecommendationModelVersion, StudentRecord, User
-from app.services.time_utils import utc_now_naive, utc_isoformat
+from app.models import (
+    AdvisorCourseFeedback, Course, KhsDocument, RecommendationModelVersion,
+    StudentRecord, StudentRosterEntry, SystemSetting, User,
+)
+from app.services.course_catalog import STI_PROGRAM
+from app.services.program_interests import normalize_program_name
+from app.services.time_utils import WIB, utc_now, utc_now_naive, utc_isoformat
 from app.services.khs_parser import GRADE_POINTS
 from app.services.validation import get_sks_quota
 
@@ -587,7 +592,7 @@ def _additional_prerequisite_blocks(
         if d_count > max_d_grades:
             blocks.append(f'Jumlah nilai D melebihi batas maksimal {max_d_grades} mata kuliah')
 
-    if 'ujian proposal' in text:
+    if 'ujian proposal' in text and not student.proposal_passed_at:
         blocks.append('Kelulusan ujian proposal perlu diverifikasi sebelum mengambil mata kuliah ini')
 
     return blocks
@@ -660,6 +665,28 @@ def _build_model_runtime_info(
     }
 
 
+def course_scope(student: User):
+    program = normalize_program_name(student.program_study or '')
+    return Course.program_study.is_(None) | (Course.program_study == program)
+
+
+def _starting_sti_student(db: Session, student: User) -> bool:
+    if student.semester != 1 or normalize_program_name(student.program_study or '') != STI_PROGRAM:
+        return False
+    active = db.get(SystemSetting, 'active_academic_year')
+    year = active.value.split('/')[0] if active else str(utc_now(WIB).year)
+    if student.angkatan != year or db.query(StudentRecord.id).filter_by(student_id=student.id).first():
+        return False
+    return db.query(StudentRosterEntry.id).filter(
+        StudentRosterEntry.registered_user_id == student.id,
+        StudentRosterEntry.nim == student.nim,
+        StudentRosterEntry.angkatan == year,
+        StudentRosterEntry.is_active.is_(True),
+        StudentRosterEntry.registration_source == 'admin_import',
+        StudentRosterEntry.verified_at.is_not(None),
+    ).first() is not None
+
+
 def build_recommendation_result(db: Session, student: User) -> dict:
     latest_document = (
         db.query(KhsDocument)
@@ -667,7 +694,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
         .order_by(KhsDocument.created_at.desc(), KhsDocument.id.desc())
         .first()
     )
-    if not latest_document:
+    if not latest_document and not _starting_sti_student(db, student):
         return {
             'status': 'khs_required',
             'message': 'Unggah dan konfirmasi KHS lengkap sebelum meminta rekomendasi.',
@@ -680,8 +707,9 @@ def build_recommendation_result(db: Session, student: User) -> dict:
             'semester_antara': [],
         }
 
-    document_data = json.loads(latest_document.parsed_data)
-    profile_data = document_data['metadata']
+    profile_data = json.loads(latest_document.parsed_data)['metadata'] if latest_document else {
+        'current_semester': 0, 'program_study': student.program_study, 'full_name': student.full_name,
+    }
     records = db.query(StudentRecord).filter(StudentRecord.student_id == student.id).all()
     current_semester = int(profile_data['current_semester'])
     target_semester = current_semester + 1
@@ -695,7 +723,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
     kuota_sks = get_sks_quota(profile_ipk, db)
     catalog_courses = (
         db.query(Course)
-        .filter(Course.is_active.is_(True))
+        .filter(Course.is_active.is_(True), course_scope(student))
         .order_by(Course.code)
         .all()
     )
@@ -783,6 +811,9 @@ def build_recommendation_result(db: Session, student: User) -> dict:
         eligible_by_type = (
             is_enrichment_course(course)
             or matches_selected_specialization(course, student.interests or '')
+            or _normalize_text(course.category) in {
+                'pilihan prodi', 'praktik magang', 'tugas akhir skripsi',
+            }
         )
         if not mandatory and not eligible_by_type:
             continue
@@ -810,7 +841,7 @@ def build_recommendation_result(db: Session, student: User) -> dict:
         )
         if not course_attempts:
             reasons.append('Belum pernah diambil')
-        if not missing_prereqs:
+        if not blocks:
             reasons.append('Prasyarat terpenuhi')
         reasons.append(f'Sesuai kurikulum semester {target_semester}')
 

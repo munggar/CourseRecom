@@ -23,11 +23,11 @@ Saat mahasiswa login menggunakan password awal `uhamka123`, CourseRecom menampil
 
 Endpoint pemulihan dibatasi dengan rate limiter dan respons tidak boleh disimpan cache. Tidak ada email/SMS pemulihan karena aplikasi belum memiliki kanal pemulihan terverifikasi.
 
-## Legacy account continuity
+## Verifikasi akun lama
 
-Migration `20261207_08` membuat tautan roster untuk akun mahasiswa CourseRecom lama yang aktif dan memiliki NIM, nama, program studi, serta angkatan yang lengkap dan valid. Password hash dan versi token akun lama tidak diubah. Baris roster yang konflik atau data tidak lengkap dibiarkan untuk ditinjau Admin.
+Migrasi `20261207_08` membuat tautan untuk akun lama. Profil yang belum lengkap ditandai untuk ditinjau Admin. Migrasi mempertahankan hash password dan versi token.
 
-Backfill ini menjaga kesinambungan akun CourseRecom yang telah ada; ini bukan verifikasi independen ke SIAKAD/CONNECT UHAMKA. Roster resmi yang diimpor Admin tetap menjadi sumber identitas yang berwenang.
+Di produksi, akses mahasiswa memerlukan roster aktif dengan NIM dan ID akun yang cocok, sumber `admin_import`, dan waktu verifikasi yang terisi. Sebelum memperbarui aplikasi, Admin perlu mengimpor roster resmi agar mahasiswa yang hanya terhubung melalui migrasi lama tetap dapat masuk. Syarat ini juga berlaku pada sesi aktif dan pemulihan password.
 
 ## Catatan operasional
 

@@ -10,13 +10,23 @@ import pytest
 
 from app.database import Base
 from app.models import Course, CourseClass, KprsRequest, StudyPlan, User, Room
-from app.services.academic import earned_credits, latest_attempt_gpa
+from app.services.academic import earned_credits, khs_gpa, latest_attempt_gpa
 from app.services.capacity import (
     assert_course_capacity,
     class_occupancy,
     begin_capacity_transaction,
     lock_capacity_courses,
 )
+
+
+def test_khs_gpa_uses_ips_unless_a_course_was_repeated():
+    attempts = [
+        {'code': 'IF101', 'semester': 1, 'grade_point': 4.0, 'sks': 3},
+        {'code': 'IF102', 'semester': 1, 'grade_point': 3.0, 'sks': 2},
+    ]
+    assert khs_gpa(attempts, 3.45) == 3.45
+    attempts.append({'code': 'IF101', 'semester': 2, 'grade_point': 0.0, 'sks': 3})
+    assert khs_gpa(attempts, 1.8) == 1.2
 
 
 def test_latest_attempt_gpa_includes_failed_latest_grade():

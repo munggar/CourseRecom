@@ -51,14 +51,22 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def _has_official_student_roster(db: Session, user: User) -> bool:
-    if user.role != 'mahasiswa' or settings.environment.casefold() not in {'prod', 'production'}:
+def has_student_access(db: Session, user: User, *, require_roster: bool = False) -> bool:
+    production = settings.environment.casefold() in {'prod', 'production'}
+    if user.role != 'mahasiswa' or (not production and not require_roster):
         return True
-    return db.query(StudentRosterEntry.id).filter(
+    roster = db.query(StudentRosterEntry.id).filter(
         StudentRosterEntry.nim == user.nim,
         StudentRosterEntry.is_active.is_(True),
         StudentRosterEntry.registered_user_id == user.id,
-    ).first() is not None
+    )
+    if production:
+        # Migration 08 also linked former self-registrations to unverified rows.
+        roster = roster.filter(
+            StudentRosterEntry.registration_source == 'admin_import',
+            StudentRosterEntry.verified_at.is_not(None),
+        )
+    return roster.first() is not None
 
 
 def authenticate_user(db: Session, username: str, password: str):
@@ -76,7 +84,7 @@ def authenticate_user(db: Session, username: str, password: str):
     user = matches[0]
     if not user.is_active:
         return None
-    if not _has_official_student_roster(db, user):
+    if not has_student_access(db, user):
         return None
     if (
         settings.environment.casefold() in {'prod', 'production'}
@@ -149,7 +157,7 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='User account is inactive')
-    if not _has_official_student_roster(db, user):
+    if not has_student_access(db, user):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Student account is not linked to an active official roster')
     if token_role != user.role:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Token role is no longer valid')

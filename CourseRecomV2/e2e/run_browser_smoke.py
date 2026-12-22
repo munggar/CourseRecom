@@ -8,9 +8,13 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 
 from openpyxl import Workbook
+from pypdf import PdfReader
+from reportlab.pdfgen import canvas
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
@@ -42,7 +46,7 @@ def wait_for_url(url: str, process: subprocess.Popen, timeout_seconds: int, log_
 
 
 def login(page, username: str, password: str = 'password123') -> None:
-    page.get_by_label('NIM atau Username').fill(username)
+    page.get_by_label('NIM, NIP, username, atau email').fill(username)
     page.get_by_label('Password', exact=True).fill(password)
     page.get_by_role('button', name='Masuk', exact=True).click()
     try:
@@ -50,8 +54,86 @@ def login(page, username: str, password: str = 'password123') -> None:
     except PlaywrightTimeoutError as exc:
         auth_panel = page.locator('.login-box').inner_text(timeout=5000)
         raise AssertionError(
-            f'Login failed for {username} as {role_label}; visible auth panel: {auth_panel}'
+            f'Login failed for {username}; visible auth panel: {auth_panel}'
         ) from exc
+
+
+def check_navigation(page):
+    menu = page.locator('.sidebar button:not(.logout-button)')
+    labels = menu.all_inner_texts()
+    assert 'Dashboard' in labels and 'Panduan' in labels
+    for label in [*labels[1:], 'Dashboard']:
+        previous = page.locator('.page-transition').element_handle()
+        page.locator('.sidebar').get_by_role('button', name=label, exact=True).click()
+        previous.wait_for_element_state('hidden')
+        page.locator('main .page-skeleton').wait_for(state='hidden')
+        assert page.locator('.sidebar .active').inner_text() == label
+        assert page.locator('main').inner_text().strip(), label
+
+
+def check_semester_five(page, temp_path, nim, name, password):
+    # Exercise actual PDF extraction, including numeric codes with no row number.
+    khs = temp_path / 'semester-1-4.pdf'
+    pdf = canvas.Canvas(str(khs))
+    rows = [
+        f'NIM: {nim}', f'Nama Mahasiswa: {name}', 'Program Studi: Sistem dan Teknologi Informasi',
+        'Semester 1', 'IPS: 3.5', '03045101 | Kalkulus | 3 | A',
+        'Semester 2', 'IPS: 3.5', '030450026 | Jaringan Komputer dan Komunikasi Data | 3 | B',
+        'Semester 3', 'IPS: 3.5', '03045032 | Pemrograman Web | 2 | A',
+        '03045033 | Praktikum Pemrograman Web | 1 | B',
+        'Semester 4', 'IPS: 3.5', '03045042 | Metodologi Pengembangan Sistem Informasi | 3 | A',
+    ]
+    for i, row in enumerate(rows):
+        pdf.drawString(30, 800 - 24 * i, row)
+    pdf.save()
+    page.locator('#khs-pdf').set_input_files(str(khs))
+    page.get_by_role('button', name='Baca dan Pratinjau KHS').click()
+    page.get_by_label('IPS wajib semester 4').wait_for()
+    assert page.locator('[aria-label^="IPS wajib semester"]').count() == 4
+    with page.expect_response(lambda r: '/mahasiswa/kelas?semester=5' in r.url) as classes:
+        with page.expect_response('**/khs/*/confirm') as confirmed:
+            page.get_by_role('button', name='konfirmasi & simpan').click()
+        assert confirmed.value.ok, confirmed.value.text()
+    assert classes.value.ok, classes.value.text()
+    page.get_by_role('button', name='Rekomendasi MK', exact=True).click()
+    required = page.locator('.draft-course-item-mandatory')
+    required.first.wait_for()
+    core = {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016'}
+    core.update({'03045097', '03045104'})
+    assert core == {item.split()[0] for item in required.all_inner_texts()}
+    required.locator('select').first.wait_for()
+    for select in required.locator('select').all():
+        select.select_option(index=1)
+    assert all(s.input_value() for s in required.locator('select').all())
+    page.get_by_text('Draft tersimpan', exact=True).wait_for()
+    with page.expect_response(lambda r: r.request.method == 'POST' and
+                              r.url.endswith(('/rencana-studi', '/submit'))) as submitted:
+        page.get_by_role('button', name='Ajukan ke Dosen PA').click()
+    assert submitted.value.ok, submitted.value.text()
+    plan = submitted.value.json()
+    assert plan['semester'] == 5 and plan['status'] == 'pending'
+    assert {item['code'] for item in plan['courses']} == core
+    assert sum(item['sks'] for item in plan['courses']) == 17
+    page.get_by_role('button', name='Keluar').click()
+    login(page, 'pa001')
+    check_navigation(page)
+    page.get_by_role('button', name='Bimbingan Mahasiswa', exact=True).click()
+    review = page.locator('.history-document').filter(has_text=nim)
+    wib = datetime.fromisoformat(plan['updated_at']).astimezone(timezone(timedelta(hours=7)))
+    review.get_by_text('Diajukan ', exact=False).wait_for()
+    assert wib.strftime('%H.%M') in review.inner_text()
+    with page.expect_response('**/dosen/rencana-studi/*') as approved:
+        review.get_by_role('button', name='Setujui rencana studi').click()
+    assert approved.value.ok, approved.value.text()
+    page.get_by_role('button', name='Keluar').click()
+    login(page, nim, password)
+    with page.expect_response(lambda r: '/pdf-resmi?inline=true' in r.url) as official:
+        page.get_by_role('button', name='Preview KRS').click()
+    assert official.value.ok, official.value.text()
+    reader = PdfReader(BytesIO(official.value.body()))
+    content = ' '.join(p.extract_text() for p in reader.pages)
+    assert all(code in content for code in core), content
+    print('STI semesters 1-8, KHS 1-4, eight mandatory courses (17 SKS), PA review in WIB and official KRS PDF passed.')
 
 
 def run_browser_smoke() -> None:
@@ -92,7 +174,8 @@ def run_browser_smoke() -> None:
                 npm_command = shutil.which('npm.cmd') or shutil.which('npm')
                 if not npm_command:
                     raise RuntimeError('npm was not found on PATH.')
-                frontend_command = ['npm', 'run', 'dev', '--', '--host', '127.0.0.1', '--port', '5173', '--strictPort']
+                mode = 'preview' if os.getenv('E2E_PREVIEW') == '1' else 'dev'
+                frontend_command = ['npm', 'run', mode, '--', '--host', '127.0.0.1', '--port', '5173', '--strictPort']
                 if os.name == 'nt':
                     frontend_command = [os.environ.get('COMSPEC', 'cmd.exe'), '/c', npm_command, *frontend_command[1:]]
                 frontend = subprocess.Popen(
@@ -105,14 +188,30 @@ def run_browser_smoke() -> None:
                 wait_for_url(FRONTEND_URL, frontend, 60, frontend_log)
 
                 with sync_playwright() as playwright:
-                    browser = playwright.chromium.launch(headless=True)
-                    context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+                    browser = playwright.chromium.launch(headless=True, channel=os.getenv('BROWSER_CHANNEL'))
+                    context = browser.new_context(timezone_id='UTC', viewport={'width': 1366, 'height': 900})
                     page = context.new_page()
                     page_errors: list[str] = []
                     page.on('pageerror', lambda error: page_errors.append(str(error)))
 
                     # Admin journey: cookie login -> skeleton data load -> class schedule -> Excel import template.
                     page.goto(FRONTEND_URL, wait_until='domcontentloaded')
+                    if mode == 'preview':
+                        home = context.request.get(FRONTEND_URL, headers={'X-Forwarded-Proto': 'https'})
+                        assert home.ok
+                        for header in ('content-security-policy', 'strict-transport-security',
+                                       'x-frame-options', 'x-content-type-options'):
+                            assert home.headers[header]
+                        for path in ('/docs', '/redoc', '/openapi.json'):
+                            assert context.request.get(FRONTEND_URL + path).status == 404
+                    for width in (390, 1366):
+                        page.set_viewport_size({'width': width, 'height': 900})
+                        page.get_by_role('button', name='Masuk', exact=True).wait_for()
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        page.get_by_role('button', name='Tampilkan password').click()
+                        assert page.get_by_label('Password', exact=True).get_attribute('type') == 'text'
+                        page.get_by_role('button', name='Sembunyikan password').click()
+                        assert page.get_by_label('Password', exact=True).get_attribute('type') == 'password'
 
                     def delay_initial_admin_dashboard(route):
                         time.sleep(0.8)
@@ -153,6 +252,7 @@ def run_browser_smoke() -> None:
                         'Browser login must not persist JWT in localStorage.'
                     )
 
+                    check_navigation(page)
                     page.get_by_role('button', name='Kelas & Jadwal').click()
                     page.get_by_role('heading', name='Tambah kelas dari Excel').wait_for(
                         state='visible',
@@ -195,6 +295,18 @@ def run_browser_smoke() -> None:
                     initial_password = credentials['Password Awal']
                     assert initial_password == 'uhamka123'
 
+                    origin = {'Origin': FRONTEND_URL}
+                    if os.getenv('COURSE_CATALOG'):
+                        catalog = Path(os.environ['COURSE_CATALOG'])
+                        imported = context.request.post(f'{FRONTEND_URL}/api/admin/import-data', headers=origin, multipart={
+                            'file': {'name': catalog.name, 'mimeType': 'application/octet-stream', 'buffer': catalog.read_bytes()},
+                        })
+                        assert imported.ok, imported.text()
+                    assigned = context.request.patch(
+                        f'{FRONTEND_URL}/api/admin/students/{student_nim}/advisor', headers=origin, data={'advisor_nim': 'pa001'},
+                    )
+                    assert assigned.ok, assigned.text()
+
                     # Reimporting the same roster row must not create or rotate credentials.
                     page.locator('input[type="file"]').set_input_files(str(roster_file))
                     page.once('dialog', lambda dialog: dialog.accept())
@@ -236,17 +348,34 @@ def run_browser_smoke() -> None:
                     page.get_by_role('button', name='Masuk', exact=True).wait_for(state='visible', timeout=15000)
                     login(page, student_nim, student_new_password)
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
+                    check_navigation(page)
+                    page.get_by_role('button', name='Kurikulum', exact=True).click()
+                    terms = page.locator('.curriculum-semester')
+                    terms.first.wait_for()
+                    assert terms.count() == 8
+                    for i, code in enumerate(['03045018', '03045024', '03045078', '03045049',
+                                              '03045078', '03045036', '03045078', '03045038']):
+                        assert code in terms.nth(i).inner_text(), (i + 1, code)
+                    assert '8 mata kuliah wajib · 17 SKS wajib' in terms.nth(4).inner_text()
                     page.get_by_role('button', name='Upload KHS').click()
                     page.get_by_role('heading', name='Unggah KHS Lengkap').wait_for(
                         state='visible',
                         timeout=15000,
                     )
                     assert page.locator('input[type="file"]').count() >= 1
+                    check_semester_five(page, temp_path, student_nim, student_name, student_new_password)
+                    page.get_by_role('button', name='Tutup', exact=True).click()
 
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
                     assert page.get_by_role('radio').count() == 0
                     assert page.get_by_role('button', name='Tampilkan password').count() == 1
+                    for attempt in range(6):
+                        response = context.request.post(f'{FRONTEND_URL}/api/auth/login', data={
+                            'username': student_nim, 'password': 'incorrect-test-password',
+                        })
+                        assert response.status == (401 if attempt < 5 else 429), (attempt + 1, response.status)
+                    assert int(response.headers['retry-after']) > 0
                     assert page.evaluate("localStorage.getItem('courseRecomToken')") is None
                     assert not page_errors, f'Browser JavaScript errors: {page_errors}'
 
@@ -271,8 +400,5 @@ def run_browser_smoke() -> None:
 
 
 if __name__ == '__main__':
-    try:
-        run_browser_smoke()
-    except PlaywrightTimeoutError as exc:
-        raise SystemExit(f'Browser E2E timed out: {exc}') from exc
+    run_browser_smoke()
     print('CourseRecom browser E2E smoke checks passed.')
