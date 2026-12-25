@@ -342,6 +342,8 @@ function App() {
   const [authMode, setAuthMode] = useState('login');
   const [recoveryDraft, setRecoveryDraft] = useState({ nim: '', current_password: '', new_password: '', confirmation: '' });
   const [showPasswordSuggestion, setShowPasswordSuggestion] = useState(false);
+  const [appDialog, setAppDialog] = useState(null);
+  const appDialogResolverRef = useRef(null);
   const [profile, setProfile] = useState(null);
   const [programInterestCatalog, setProgramInterestCatalog] = useState(PROGRAM_INTERESTS);
   const [recommendationResult, setRecommendationResult] = useState(EMPTY_RECOMMENDATIONS);
@@ -529,6 +531,22 @@ function App() {
   const dismissToast = useCallback((id) => {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
+  const showAppDialog = useCallback((type, message, title = '') => new Promise((resolve) => {
+    appDialogResolverRef.current?.(type === 'prompt' ? null : false);
+    appDialogResolverRef.current = resolve;
+    setAppDialog({ type, message, title, value: '' });
+  }), []);
+  const confirmInApp = useCallback((message, title = 'Konfirmasi tindakan') => (
+    showAppDialog('confirm', message, title)
+  ), [showAppDialog]);
+  const promptInApp = useCallback((message, title = 'Masukkan alasan') => (
+    showAppDialog('prompt', message, title)
+  ), [showAppDialog]);
+  const closeAppDialog = (result) => {
+    appDialogResolverRef.current?.(result);
+    appDialogResolverRef.current = null;
+    setAppDialog(null);
+  };
   useEffect(() => {
     if (user?.role !== 'admin' || view !== 'kelas') return undefined;
     if (!classForm.course_code || !classForm.room || !classForm.day) {
@@ -1133,7 +1151,7 @@ function App() {
       pushToast('Pilih file Excel (.xlsx) atau CSV roster mahasiswa terlebih dahulu.', 'warning');
       return;
     }
-    if (!window.confirm(
+    if (!await confirmInApp(
       'Impor ini membuat akun mahasiswa. Semua akun baru menggunakan password awal uhamka123. Akun lama yang cocok akan ditautkan tanpa mengubah password.',
     )) return;
 
@@ -1348,7 +1366,8 @@ function App() {
     if (!advisorNim || advisorBusyNim) return;
     const currentStudent = mentees.find((student) => student.nim === studentNim);
     if (advisorNim === (currentStudent?.advisor_nim || '')) return;
-    const reason = window.prompt('Alasan penetapan atau penggantian Dosen PA (opsional):') || '';
+    const reason = await promptInApp('Alasan penetapan atau penggantian Dosen PA (opsional):');
+    if (reason === null) return;
     setAdvisorBusyNim(studentNim);
     try {
       await apiRequest(`/admin/students/${encodeURIComponent(studentNim)}/advisor`, {
@@ -1370,7 +1389,7 @@ function App() {
   const verifyProposal = async (student) => {
     const passed = !student.proposal_passed;
     const action = passed ? 'Verifikasi kelulusan' : 'Cabut verifikasi kelulusan';
-    if (user?.role !== 'admin' || !window.confirm(`${action} ujian proposal ${student.full_name} (${student.nim}) sesuai berita acara?`)) return;
+    if (user?.role !== 'admin' || !await confirmInApp(`${action} ujian proposal ${student.full_name} (${student.nim}) sesuai berita acara?`)) return;
     try {
       const result = await apiRequest(`/admin/students/${encodeURIComponent(student.nim)}/proposal`, {
         method: 'PUT', body: JSON.stringify({ passed }),
@@ -1383,7 +1402,7 @@ function App() {
   };
 
   const resetStudentPassword = async (student) => {
-    if (user?.role !== 'admin' || !window.confirm(
+    if (user?.role !== 'admin' || !await confirmInApp(
       `Pastikan identitas ${student.full_name} (${student.nim}) sudah diverifikasi langsung sebelum mereset password. Lanjutkan?`,
     )) return;
     setResetBusyNim(student.nim);
@@ -1464,7 +1483,7 @@ function App() {
   };
 
   const deleteLecturer = async (lecturer) => {
-    if (!window.confirm(`Hapus akun dosen ${lecturer.full_name} (${lecturer.nim})? Penetapan dosen PA mahasiswa terkait akan dilepas.`)) return;
+    if (!await confirmInApp(`Hapus akun dosen ${lecturer.full_name} (${lecturer.nim})? Penetapan dosen PA mahasiswa terkait akan dilepas.`)) return;
     setLecturerBusy(true);
     try {
       await apiRequest(`/admin/lecturers/${encodeURIComponent(lecturer.nim)}`, { method: 'DELETE' });
@@ -1625,7 +1644,7 @@ function App() {
 
   const deactivateCourse = async (course) => {
     const originalCode = course._originalCode || course.code;
-    if (!window.confirm(`Nonaktifkan mata kuliah ${originalCode}?`)) return;
+    if (!await confirmInApp(`Nonaktifkan mata kuliah ${originalCode}?`)) return;
     setCourseBusyCode(originalCode);
     try {
       await apiRequest(`/admin/courses/${encodeURIComponent(originalCode)}`, { method: 'DELETE' });
@@ -1891,7 +1910,7 @@ function App() {
   };
 
   const closeParallelClass = async (section) => {
-    if (section.occupied > 0 || !window.confirm(`Tutup kelas ${section.course_code} - ${section.class_name}?`)) return;
+    if (section.occupied > 0 || !await confirmInApp(`Tutup kelas ${section.course_code} - ${section.class_name}?`)) return;
     setClassBusy(true);
     try {
       await apiRequest(`/admin/classes/${section.id}`, { method: 'DELETE' });
@@ -1933,7 +1952,7 @@ function App() {
   };
 
   const deleteStudentAccount = async (student) => {
-    if (user?.role !== 'admin' || !window.confirm(
+    if (user?.role !== 'admin' || !await confirmInApp(
       `Hapus akun mahasiswa ${student.full_name} (${student.nim}) beserta seluruh riwayat KHS dan rencana studinya? Tindakan ini tidak dapat dibatalkan.`,
     )) return;
     setAccountBusyNim(student.nim);
@@ -4529,6 +4548,51 @@ function App() {
             <div className="password-suggestion-actions">
               <button className="btn outline" type="button" onClick={() => setShowPasswordSuggestion(false)}>Nanti</button>
               <button className="btn primary" type="button" onClick={() => { setShowPasswordSuggestion(false); navigateTo('profil'); }}>Ganti Sekarang</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {appDialog && (
+        <div
+          className="app-dialog-overlay"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeAppDialog(appDialog.type === 'prompt' ? null : false);
+          }}
+        >
+          <section
+            className="app-dialog-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="app-dialog-title"
+            aria-describedby="app-dialog-message"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') closeAppDialog(appDialog.type === 'prompt' ? null : false);
+            }}
+          >
+            <span className="guide-eyebrow">COURSERECOM</span>
+            <h2 id="app-dialog-title">{appDialog.title || (appDialog.type === 'prompt' ? 'Masukkan alasan' : 'Konfirmasi tindakan')}</h2>
+            <p id="app-dialog-message">{appDialog.message}</p>
+            {appDialog.type === 'prompt' && (
+              <input
+                autoFocus
+                className="app-dialog-input"
+                value={appDialog.value}
+                onChange={(event) => setAppDialog((dialog) => ({ ...dialog, value: event.target.value }))}
+                aria-label="Alasan"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    closeAppDialog(appDialog.value);
+                  }
+                }}
+              />
+            )}
+            <div className="app-dialog-actions">
+              <button className="btn outline" type="button" onClick={() => closeAppDialog(appDialog.type === 'prompt' ? null : false)}>Batal</button>
+              <button className="btn primary" type="button" onClick={() => closeAppDialog(appDialog.type === 'prompt' ? appDialog.value : true)}>
+                {appDialog.type === 'prompt' ? 'Simpan' : 'Ya, lanjutkan'}
+              </button>
             </div>
           </section>
         </div>
