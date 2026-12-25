@@ -8,6 +8,13 @@ export function ToastItem({ toast, onDismiss }) {
     : toast.type === 'error'
       ? AlertCircle
       : toast.type === 'warning' ? AlertCircle : Info;
+  const title = toast.type === 'success'
+    ? 'Berhasil'
+    : toast.type === 'error'
+      ? 'Tidak berhasil'
+      : toast.type === 'warning'
+        ? 'Perlu diperhatikan'
+        : 'Informasi';
 
   useEffect(() => {
     const beginExit = window.setTimeout(() => setIsLeaving(true), 4700);
@@ -20,8 +27,11 @@ export function ToastItem({ toast, onDismiss }) {
 
   return (
     <div className={`toast toast-${toast.type}${isLeaving ? ' toast-leaving' : ''}`} role={toast.type === 'error' ? 'alert' : 'status'}>
-      <Icon size={20} aria-hidden="true" />
-      <span>{toast.message}</span>
+      <Icon className="toast-icon" size={21} aria-hidden="true" />
+      <div className="toast-content">
+        <strong>{title}</strong>
+        <span>{toast.message}</span>
+      </div>
       <button
         type="button"
         className="toast-close"
@@ -33,6 +43,7 @@ export function ToastItem({ toast, onDismiss }) {
       >
         <X size={18} aria-hidden="true" />
       </button>
+      <span className="toast-lifetime" aria-hidden="true" />
     </div>
   );
 }
