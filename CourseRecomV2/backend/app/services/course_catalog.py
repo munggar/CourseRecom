@@ -191,7 +191,7 @@ def _looks_like_positional_course_row(values: tuple[object, ...]) -> bool:
     if len(values) < 5:
         return False
     semester, code, name, category, sks = values[:5]
-    if not re.search(r'\\bsemester\\b', str(semester or ''), re.IGNORECASE):
+    if not re.search(r'\bsemester\b', str(semester or ''), re.IGNORECASE):
         return False
     if code is None or not str(code).strip() or not str(name or '').strip() or not str(category or '').strip():
         return False
