@@ -48,6 +48,18 @@ const API_BASE = NORMALIZED_API_BASE;
 const IS_PRODUCTION_ENVIRONMENT = String(import.meta.env.VITE_ENVIRONMENT || '').toLowerCase() === 'production';
 const INITIAL_YEAR = new Date().getFullYear();
 const DEFAULT_ACADEMIC_YEAR = `${INITIAL_YEAR}/${INITIAL_YEAR + 1}`;
+let activeNetworkRequests = 0;
+
+async function trackedFetch(input, init = {}) {
+  activeNetworkRequests += 1;
+  window.dispatchEvent(new CustomEvent('courserecom:network-activity', { detail: { active: activeNetworkRequests } }));
+  try {
+    return await fetch(input, init);
+  } finally {
+    activeNetworkRequests = Math.max(0, activeNetworkRequests - 1);
+    window.dispatchEvent(new CustomEvent('courserecom:network-activity', { detail: { active: activeNetworkRequests } }));
+  }
+}
 
 function calculateKhsGpa(semesters, currentSemester) {
   const count = Number(currentSemester);
@@ -129,7 +141,7 @@ async function apiRequest(path, options = {}) {
 
   const requestOptions = { ...options };
   delete requestOptions.suppressLoader;
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await trackedFetch(`${API_BASE}${path}`, {
     ...requestOptions,
     credentials: 'same-origin',
     headers,
@@ -236,6 +248,16 @@ function SkeletonShape({ className = '' }) {
   return <span className={`skeleton-shape ${className}`} aria-hidden="true" />;
 }
 
+function NetworkActivityIndicator({ count }) {
+  if (!count) return null;
+  return (
+    <div className="network-activity" role="status" aria-live="polite" aria-label={`Memproses ${count} permintaan`}>
+      <span className="network-activity-track" aria-hidden="true"><span /></span>
+      <span className="network-activity-message"><span className="network-activity-spinner" aria-hidden="true" />Memuat data{count > 1 ? ` (${count} proses)` : '...'}</span>
+    </div>
+  );
+}
+
 function PageSkeleton({ variant = 'content' }) {
   const login = variant === 'login';
   const dashboard = variant === 'dashboard';
@@ -335,6 +357,7 @@ function PageSkeleton({ variant = 'content' }) {
 function App() {
   const [user, setUser] = useState(null);
   const [sessionRestoring, setSessionRestoring] = useState(true);
+  const [networkRequestCount, setNetworkRequestCount] = useState(0);
   const [dashboardDataLoaded, setDashboardDataLoaded] = useState(false);
   const [view, setView] = useState('dashboard');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -485,7 +508,7 @@ function App() {
   const previewOfficialKrs = useCallback(async (planId) => {
     setOfficialKrsPreviewBusy(true);
     try {
-      const response = await fetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`, {
+      const response = await trackedFetch(`${API_BASE}/mahasiswa/rencana-studi/${planId}/pdf-resmi?inline=true`, {
         credentials: 'same-origin',
         headers: { Accept: 'application/pdf' },
       });
@@ -521,6 +544,11 @@ function App() {
   }, []);
   const [toasts, setToasts] = useState([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useEffect(() => {
+    const updateNetworkActivity = (event) => setNetworkRequestCount(Number(event.detail?.active) || 0);
+    window.addEventListener('courserecom:network-activity', updateNetworkActivity);
+    return () => window.removeEventListener('courserecom:network-activity', updateNetworkActivity);
+  }, []);
   const pushToast = useCallback((message, type = toastTypeFor(message)) => {
     setToasts((previous) => [...previous.slice(-4), { id: `${Date.now()}-${Math.random()}`, message, type }]);
   }, []);
@@ -774,7 +802,7 @@ function App() {
         const legacyToken = localStorage.getItem('courseRecomToken');
         let me;
         if (legacyToken) {
-          const migration = await fetch(`${API_BASE}/auth/session/migrate`, {
+          const migration = await trackedFetch(`${API_BASE}/auth/session/migrate`, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { Authorization: `Bearer ${legacyToken}` },
@@ -784,7 +812,7 @@ function App() {
           if (!migration.ok) throw new Error('Sesi lama tidak dapat dipindahkan. Silakan masuk kembali.');
           me = await apiRequest('/auth/me');
         } else {
-          const response = await fetch(`${API_BASE}/auth/me`, { credentials: 'same-origin' });
+          const response = await trackedFetch(`${API_BASE}/auth/me`, { credentials: 'same-origin' });
           if (response.status === 401) return;
           if (!response.ok) throw new Error('Sesi sebelumnya tidak dapat dipulihkan.');
           me = await response.json();
@@ -1124,7 +1152,7 @@ function App() {
   const downloadStudentRosterTemplate = async () => {
     setStudentRosterBusy(true);
     try {
-      const response = await fetch(API_BASE + '/admin/student-roster/template.xlsx', {
+      const response = await trackedFetch(API_BASE + '/admin/student-roster/template.xlsx', {
         credentials: 'same-origin',
       });
       expireSessionOnUnauthorized(response);
@@ -1671,7 +1699,7 @@ function App() {
     if (!selected || user?.role !== 'admin') return;
     setExportBusy(kind);
     try {
-      const response = await fetch(`${API_BASE}${selected.endpoint}`, {
+      const response = await trackedFetch(`${API_BASE}${selected.endpoint}`, {
         credentials: 'same-origin',
       });
       expireSessionOnUnauthorized(response);
@@ -1784,7 +1812,7 @@ function App() {
     if (user?.role !== 'admin') return;
     setClassImportBusy(true);
     try {
-      const response = await fetch(`${API_BASE}/admin/classes/template`, {
+      const response = await trackedFetch(`${API_BASE}/admin/classes/template`, {
         credentials: 'same-origin',
       });
       expireSessionOnUnauthorized(response);
@@ -1815,7 +1843,7 @@ function App() {
     setClassImportResult(null);
     setClassImportErrors([]);
     try {
-      const response = await fetch(`${API_BASE}/admin/classes/import`, {
+      const response = await trackedFetch(`${API_BASE}/admin/classes/import`, {
         method: 'POST',
         credentials: 'same-origin',
         body: formData,
@@ -4433,6 +4461,7 @@ function App() {
   if (!user) {
     return (
       <div className="app-shell" style={{ padding: '40px 24px' }}>
+        <NetworkActivityIndicator count={networkRequestCount} />
         <div className="toast-viewport" aria-live="polite">
           {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />)}
         </div>
@@ -4507,6 +4536,7 @@ function App() {
 
   return (
     <div className="app-shell authenticated-shell">
+      <NetworkActivityIndicator count={networkRequestCount} />
       <header className="topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <img src="/logo.png" alt="CourseRecom" style={{ width: 46, height: 46 }} />

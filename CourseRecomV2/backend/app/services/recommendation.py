@@ -615,6 +615,12 @@ def _additional_prerequisite_blocks(
         if (student.ipk or 0) < threshold:
             blocks.append(f'Syarat IPK minimal {threshold:.2f}')
 
+    if 'telah mengikuti praktik kerja (pk)' in text and not any(
+        str(record.course_code or '').strip().upper() == '03045036'
+        for record in records
+    ):
+        blocks.append('Syarat telah mengikuti Praktik Kerja (PK) belum tercatat pada KHS')
+
     if re.search(r'nilai\s+d\s+maksimal\s+(\d+)\s*mk', text):
         max_d_grades = int(re.search(r'nilai\s+d\s+maksimal\s+(\d+)\s*mk', text).group(1))
         latest_attempts: dict[str, StudentRecord] = {}

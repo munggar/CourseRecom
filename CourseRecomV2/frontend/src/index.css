@@ -2937,6 +2937,60 @@ footer {
 }
 
 /* Contextual skeleton loading */
+.network-activity {
+  position: fixed;
+  z-index: 1200;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+.network-activity-track {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  background: rgba(12, 112, 104, 0.16);
+}
+.network-activity-track > span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(90deg, #0b766e, #35c7b3, #0b766e);
+  animation: network-progress 1.15s ease-in-out infinite;
+}
+.network-activity-message {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid #d8e8e7;
+  border-radius: 999px;
+  color: #14534e;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 5px 18px rgba(22, 55, 67, 0.12);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.network-activity-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #b9ddda;
+  border-top-color: #0b766e;
+  border-radius: 50%;
+  animation: network-spin 0.75s linear infinite;
+}
+@keyframes network-progress {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+@keyframes network-spin {
+  to { transform: rotate(360deg); }
+}
+
 .login-bootstrap-shell {
   display: grid;
   min-height: 100vh;

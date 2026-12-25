@@ -99,13 +99,21 @@ def test_sti_internship_and_thesis_boundaries():
         student = User(ipk=2.75, proposal_passed_at=utc_now_naive())
         assert _additional_prerequisite_blocks(internship, student, [], 100)
         assert not _additional_prerequisite_blocks(internship, student, [], 101)
+        pk_record = StudentRecord(course_code='03045036', grade='B', semester=6)
+        assert _additional_prerequisite_blocks(thesis, student, [], 108)
+        assert not _additional_prerequisite_blocks(thesis, student, [pk_record], 108)
         grades = [StudentRecord(course_code=code, grade='D', semester=1) for code in ['X', 'Y']]
-        assert _additional_prerequisite_blocks(thesis, student, grades, 108)
+        assert 'Jumlah nilai D melebihi batas maksimal 1 mata kuliah' in _additional_prerequisite_blocks(
+            thesis, student, [pk_record, *grades], 108,
+        )
         grades.append(StudentRecord(course_code='X', grade='B', semester=2))
-        assert not _additional_prerequisite_blocks(thesis, student, grades, 108)
-        assert _additional_prerequisite_blocks(thesis, student, grades, 107)
+        assert not _additional_prerequisite_blocks(thesis, student, [pk_record, *grades], 108)
+        assert 'Syarat minimal 75% SKS' in _additional_prerequisite_blocks(thesis, student, [pk_record, *grades], 107)[0]
         student.ipk = 2.74
-        assert _additional_prerequisite_blocks(thesis, student, grades, 108)
+        assert any('IPK minimal 2.75' in block for block in _additional_prerequisite_blocks(thesis, student, [pk_record, *grades], 108))
+        student.ipk = 2.75
+        student.proposal_passed_at = None
+        assert any('proposal' in block.lower() for block in _additional_prerequisite_blocks(thesis, student, [pk_record, *grades], 108))
 
 
 def test_proposal_verification_requires_admin_and_records_changes():
