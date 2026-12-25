@@ -426,10 +426,12 @@ function App() {
     kprs_period_start: '',
     kprs_period_end: '',
     max_sks_by_ips: '{"3.35":24,"3.00":22,"default":20}',
-    program_interest_options: JSON.stringify(Object.fromEntries(
-      Object.entries(PROGRAM_INTERESTS).map(([program, item]) => [program, item.options]),
-    ), null, 2),
   });
+  const [programInterestOptionsDraft, setProgramInterestOptionsDraft] = useState(() => Object.fromEntries(
+    Object.entries(PROGRAM_INTERESTS).map(([program, item]) => [program, [...item.options]]),
+  ));
+  const [newProgramInterestDraft, setNewProgramInterestDraft] = useState({});
+  const [programInterestSaving, setProgramInterestSaving] = useState(false);
   const [accountBusyNim, setAccountBusyNim] = useState('');
   const [accountProfileLoading, setAccountProfileLoading] = useState(false);
   const [studyPlans, setStudyPlans] = useState([]);
@@ -945,7 +947,27 @@ function App() {
           setAdvisorHistory(advisorHistoryResult);
           setApprovedPlans(approved);
           const values = Object.fromEntries(settings.map((item) => [item.key, item.value]));
-          setSettingDraft((previous) => ({ ...previous, ...values }));
+          const { program_interest_options: savedProgramInterestOptions, ...generalSettings } = values;
+          setSettingDraft((previous) => ({ ...previous, ...generalSettings }));
+
+          const configuredOptions = Object.fromEntries(
+            Object.entries(PROGRAM_INTERESTS).map(([program, item]) => [program, [...item.options]]),
+          );
+          try {
+            const savedOptions = savedProgramInterestOptions
+              ? JSON.parse(savedProgramInterestOptions)
+              : null;
+            if (savedOptions && typeof savedOptions === 'object' && !Array.isArray(savedOptions)) {
+              Object.entries(savedOptions).forEach(([program, options]) => {
+                if (configuredOptions[program] && Array.isArray(options)) {
+                  configuredOptions[program] = options;
+                }
+              });
+            }
+          } catch {
+            // Keep the built-in catalog when an older or malformed setting is encountered.
+          }
+          setProgramInterestOptionsDraft(configuredOptions);
         }
       } catch (error) {
         console.error('Dashboard data fetch failed', error);
@@ -1356,6 +1378,97 @@ function App() {
       setActionMessage(`Pengaturan ${key} berhasil disimpan.`);
     } catch (error) {
       setActionMessage(error.message || 'Pengaturan gagal disimpan.');
+    }
+  };
+
+  const addProgramInterestOption = (program) => {
+    const label = String(newProgramInterestDraft[program] || '').trim().replace(/\\s+/g, ' ');
+    const currentOptions = programInterestOptionsDraft[program] || [];
+
+    if (!label) {
+      setActionMessage('Tulis nama bidang minat terlebih dahulu.');
+      return;
+    }
+    if (label.length > 100) {
+      setActionMessage('Nama bidang minat maksimal 100 karakter.');
+      return;
+    }
+    if (currentOptions.length >= 20) {
+      setActionMessage('Maksimal 20 pilihan untuk setiap program studi.');
+      return;
+    }
+    if (currentOptions.some((option) => option.toLocaleLowerCase('id-ID') === label.toLocaleLowerCase('id-ID'))) {
+      setActionMessage('Bidang minat tersebut sudah ada.');
+      return;
+    }
+
+    setProgramInterestOptionsDraft((previous) => ({
+      ...previous,
+      [program]: [...(previous[program] || []), label],
+    }));
+    setNewProgramInterestDraft((previous) => ({ ...previous, [program]: '' }));
+  };
+
+  const removeProgramInterestOption = (program, label) => {
+    const currentOptions = programInterestOptionsDraft[program] || [];
+    if (currentOptions.length <= 1) {
+      setActionMessage('Setiap program studi harus memiliki minimal satu pilihan.');
+      return;
+    }
+    setProgramInterestOptionsDraft((previous) => ({
+      ...previous,
+      [program]: (previous[program] || []).filter((option) => option !== label),
+    }));
+  };
+
+  const saveProgramInterestOptions = async () => {
+    const configuredOptions = Object.fromEntries(
+      Object.keys(PROGRAM_INTERESTS).map((program) => [
+        program,
+        (programInterestOptionsDraft[program] || []).map((option) => String(option).trim().replace(/\\s+/g, ' ')),
+      ]),
+    );
+
+    for (const [program, options] of Object.entries(configuredOptions)) {
+      if (options.length < 1 || options.length > 20) {
+        setActionMessage(`Pilihan untuk ${program} harus berjumlah 1 sampai 20.`);
+        return;
+      }
+      if (options.some((option) => !option || option.length > 100)) {
+        setActionMessage(`Pastikan semua label untuk ${program} terisi dan maksimal 100 karakter.`);
+        return;
+      }
+      if (new Set(options.map((option) => option.toLocaleLowerCase('id-ID'))).size !== options.length) {
+        setActionMessage(`Ada label yang sama pada ${program}. Hapus duplikat sebelum menyimpan.`);
+        return;
+      }
+    }
+
+    setProgramInterestSaving(true);
+    try {
+      const savedSetting = await apiRequest('/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          key: 'program_interest_options',
+          value: JSON.stringify(configuredOptions),
+        }),
+      });
+      setAdminSettings((previous) => [
+        ...previous.filter((item) => item.key !== 'program_interest_options'),
+        savedSetting,
+      ]);
+      setProgramInterestOptionsDraft(configuredOptions);
+      setProgramInterestCatalog((previous) => Object.fromEntries(
+        Object.entries(previous).map(([program, metadata]) => [
+          program,
+          { ...metadata, options: configuredOptions[program] || metadata.options },
+        ]),
+      ));
+      setActionMessage('Pilihan bidang minat berhasil disimpan dan siap digunakan mahasiswa.');
+    } catch (error) {
+      setActionMessage(error.message || 'Pilihan bidang minat gagal disimpan.');
+    } finally {
+      setProgramInterestSaving(false);
     }
   };
 
@@ -4258,18 +4371,92 @@ function App() {
               </label>
             </div>
           </section>
-          <section style={{ marginTop: 20 }}>
-            <h3>Pilihan Peminatan per Program Studi</h3>
-            <p className="muted">Ubah daftar label sebagai JSON. Label tersimpan menjadi pilihan valid untuk profil mahasiswa dan filter rekomendasi.</p>
-            <label className="course-edit-field">
-              <span className="muted">Daftar peminatan (JSON)</span>
-              <textarea
-                rows={12}
-                value={settingDraft.program_interest_options || ''}
-                onChange={(event) => setSettingDraft((previous) => ({ ...previous, program_interest_options: event.target.value }))}
-              />
-              <button className="btn outline" type="button" onClick={() => saveAdminSetting('program_interest_options')}>Simpan pilihan peminatan</button>
-            </label>
+          <section className="program-interest-settings" aria-labelledby="program-interest-heading">
+            <div className="program-interest-heading">
+              <div>
+                <h3 id="program-interest-heading">Pilihan Minat per Program Studi</h3>
+                <p className="muted">
+                  Atur bidang yang bisa dipilih mahasiswa sesuai program studinya. Pilihan ini akan muncul di halaman Minat &amp; Profil
+                  dan menjadi salah satu pertimbangan rekomendasi mata kuliah.
+                </p>
+              </div>
+              <span className="program-interest-summary">{Object.keys(programInterestOptionsDraft).length} program studi</span>
+            </div>
+            <div className="program-interest-guidance">
+              <strong>Cara mengelola</strong>
+              <span>Tekan tanda hapus pada label untuk menghapus pilihan, atau tulis bidang baru lalu tekan Tambah.</span>
+              <small>Setiap program studi wajib memiliki 1–20 pilihan. Nama bidang maksimal 100 karakter.</small>
+            </div>
+            <div className="program-interest-grid">
+              {Object.entries(programInterestCatalog).map(([program, metadata]) => {
+                const options = programInterestOptionsDraft[program] || metadata.options || [];
+                return (
+                  <article className="program-interest-card" key={program}>
+                    <div className="program-interest-card-heading">
+                      <div>
+                        <span className="program-interest-kind">{metadata.kind || 'Bidang minat'}</span>
+                        <h4>{program}</h4>
+                      </div>
+                      <span className="program-interest-count">{options.length}/20</span>
+                    </div>
+                    <p className="program-interest-note">{metadata.note || 'Pilihan bidang minat untuk mahasiswa program studi ini.'}</p>
+                    <div className="program-interest-labels" aria-label={`Daftar bidang minat ${program}`}>
+                      {options.map((option) => (
+                        <span className="program-interest-chip" key={option}>
+                          <span>{option}</span>
+                          <button
+                            className="program-interest-remove"
+                            type="button"
+                            onClick={() => removeProgramInterestOption(program, option)}
+                            aria-label={`Hapus ${option} dari ${program}`}
+                            title={`Hapus ${option}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </span>
+                      ))}
+                      {options.length === 0 && <span className="muted">Belum ada pilihan. Tambahkan setidaknya satu bidang.</span>}
+                    </div>
+                    <div className="program-interest-add">
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={newProgramInterestDraft[program] || ''}
+                        onChange={(event) => setNewProgramInterestDraft((previous) => ({ ...previous, [program]: event.target.value }))}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            addProgramInterestOption(program);
+                          }
+                        }}
+                        placeholder="Tulis bidang minat baru"
+                        aria-label={`Bidang minat baru untuk ${program}`}
+                        disabled={options.length >= 20}
+                      />
+                      <button
+                        className="btn outline"
+                        type="button"
+                        onClick={() => addProgramInterestOption(program)}
+                        disabled={options.length >= 20}
+                      >
+                        Tambah
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            <div className="program-interest-save-row">
+              <span className="muted">Perubahan belum berlaku sampai disimpan.</span>
+              <button
+                className="btn"
+                type="button"
+                onClick={saveProgramInterestOptions}
+                disabled={programInterestSaving}
+              >
+                {programInterestSaving ? 'Menyimpan...' : 'Simpan semua pilihan minat'}
+              </button>
+            </div>
           </section>
           <section style={{ marginTop: 20 }}>
             <h3>Override dan Pembukaan Kunci KRS</h3>
