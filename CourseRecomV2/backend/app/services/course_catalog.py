@@ -226,7 +226,10 @@ def _normalize_positional_excel_code(
 def parse_course_catalog(content: bytes, filename: str) -> tuple[list[dict], bool]:
     if filename.lower().endswith('.xlsx'):
         try:
-            workbook = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+            # Non-read-only loading lets openpyxl calculate worksheet dimensions when
+            # an Excel producer omits the optional <dimension> metadata. In
+            # read-only mode max_row can be None, which breaks the header scan.
+            workbook = load_workbook(io.BytesIO(content), data_only=True, read_only=False)
             worksheet = None
             header_row_number = None
             scan_limit = 30
