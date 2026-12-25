@@ -186,46 +186,132 @@ def _read_rows(headers: list[object], data_rows: list[tuple[object, ...]], first
     return courses
 
 
+def _looks_like_positional_course_row(values: tuple[object, ...]) -> bool:
+    """Recognize the faculty workbook layout: semester, code, name, category, SKS, prerequisite, note."""
+    if len(values) < 5:
+        return False
+    semester, code, name, category, sks = values[:5]
+    if not re.search(r'\\bsemester\\b', str(semester or ''), re.IGNORECASE):
+        return False
+    if code is None or not str(code).strip() or not str(name or '').strip() or not str(category or '').strip():
+        return False
+    try:
+        float(sks)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _normalize_positional_excel_code(
+    value: object,
+    course_name: object,
+    text_code_names: dict[str, set[str]],
+) -> str:
+    """Restore an Excel-stripped leading zero when other rows confirm the same course."""
+    if isinstance(value, bool):
+        return str(value).strip().upper()
+    if isinstance(value, (int, float)) and float(value).is_integer():
+        raw_code = str(int(value))
+        padded_code = f'0{raw_code}'
+        existing_names = text_code_names.get(padded_code, set())
+        normalized_name = _normalized_name(str(course_name or ''))
+        # Do not merge two different courses when a padded numeric code collides
+        # with an explicit text code already used by another course in the file.
+        if existing_names and normalized_name not in existing_names:
+            return raw_code
+        return padded_code
+    return str(value or '').strip().upper()
+
+
 def parse_course_catalog(content: bytes, filename: str) -> tuple[list[dict], bool]:
     if filename.lower().endswith('.xlsx'):
         try:
             workbook = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
-            worksheet = next(
-                (
-                    sheet for sheet in workbook.worksheets
-                    if any(
-                        REQUIRED_FIELDS.issubset(set(_normalize_headers(row).values()))
-                        for row in sheet.iter_rows(min_row=1, max_row=min(sheet.max_row, 30), values_only=True)
-                    )
-                ),
-                None,
-            )
-            if worksheet is None:
-                raise ValueError('Header katalog tidak ditemukan pada 30 baris pertama Excel.')
-
-            header_row_number = next(
-                row_number
-                for row_number, row in enumerate(
-                    worksheet.iter_rows(min_row=1, max_row=min(worksheet.max_row, 30), values_only=True),
-                    start=1,
+            worksheet = None
+            header_row_number = None
+            scan_limit = 30
+            for candidate in workbook.worksheets:
+                preview_rows = list(candidate.iter_rows(
+                    min_row=1,
+                    max_row=min(candidate.max_row, scan_limit),
+                    values_only=True,
+                ))
+                detected_header = next(
+                    (
+                        row_number for row_number, row in enumerate(preview_rows, start=1)
+                        if REQUIRED_FIELDS.issubset(set(_normalize_headers(row).values()))
+                    ),
+                    None,
                 )
-                if REQUIRED_FIELDS.issubset(set(_normalize_headers(row).values()))
-            )
-            rows = list(
-                worksheet.iter_rows(
-                    min_row=header_row_number + 1,
+                has_faculty_layout = any(_looks_like_positional_course_row(row) for row in preview_rows)
+                if detected_header is not None or has_faculty_layout:
+                    worksheet = candidate
+                    header_row_number = detected_header
+                    break
+
+            if worksheet is None:
+                raise ValueError(
+                    'Format katalog tidak dikenali. Gunakan header katalog standar atau format daftar prodi '
+                    'dengan kolom Semester, Kode, Nama Mata Kuliah, Kategori, SKS, Prasyarat, dan Keterangan.'
+                )
+
+            if header_row_number is not None:
+                rows = list(
+                    worksheet.iter_rows(
+                        min_row=header_row_number + 1,
+                        max_row=worksheet.max_row,
+                        values_only=True,
+                    )
+                )
+                headers = next(
+                    worksheet.iter_rows(
+                        min_row=header_row_number,
+                        max_row=header_row_number,
+                        values_only=True,
+                    )
+                )
+                courses = _read_rows(list(headers), rows, header_row_number + 1)
+            else:
+                # Faculty workbook layout has title rows and semester divider rows,
+                # but no literal column-header row. Its course fields are in A:G.
+                raw_rows = list(worksheet.iter_rows(
+                    min_row=1,
                     max_row=worksheet.max_row,
                     values_only=True,
-                )
-            )
-            headers = next(
-                worksheet.iter_rows(
-                    min_row=header_row_number,
-                    max_row=header_row_number,
-                    values_only=True,
-                )
-            )
-            courses = _read_rows(list(headers), rows, header_row_number + 1)
+                ))
+                text_code_names: dict[str, set[str]] = {}
+                for row in raw_rows:
+                    if _looks_like_positional_course_row(row) and isinstance(row[1], str):
+                        text_code_names.setdefault(str(row[1]).strip().upper(), set()).add(
+                            _normalized_name(str(row[2] or ''))
+                        )
+
+                positional_headers = [
+                    'semester',
+                    'kode_mk',
+                    'nama_mk',
+                    'kategori',
+                    'sks',
+                    'Mata Kuliah Prasyarat',
+                    'Keterangan / Catatan',
+                ]
+                positional_rows = []
+                detected_rows = 0
+                for row in raw_rows:
+                    if not _looks_like_positional_course_row(row):
+                        positional_rows.append(())
+                        continue
+                    values = list(row[:7])
+                    values[1] = _normalize_positional_excel_code(
+                        values[1], values[2], text_code_names,
+                    )
+                    positional_rows.append(tuple(values))
+                    detected_rows += 1
+
+                if not detected_rows:
+                    raise ValueError('Tidak ditemukan baris mata kuliah pada format daftar prodi.')
+                courses = _read_rows(positional_headers, positional_rows, 1)
+
             if not courses:
                 raise ValueError('File Excel tidak berisi data mata kuliah.')
             return courses, True
