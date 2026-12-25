@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import json
+import logging
 import re
 import secrets
 from datetime import datetime, timedelta
@@ -56,6 +57,7 @@ from app.services.program_interests import PROGRAM_INTERESTS, normalize_program_
 from app.deps import get_password_hash
 
 router = APIRouter()
+logger = logging.getLogger('uvicorn.error')
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
 
 
@@ -1214,10 +1216,30 @@ async def import_data(
     content = await file.read(MAX_IMPORT_BYTES + 1)
     if len(content) > MAX_IMPORT_BYTES:
         raise HTTPException(status_code=413, detail='Ukuran file katalog maksimal 10 MB.')
+
+    logger.info(
+        'course_catalog_import.start filename=%s bytes=%s actor_id=%s',
+        filename, len(content), current_user.id,
+    )
     try:
         courses, replace_catalog = parse_course_catalog(content, filename)
+        logger.info(
+            'course_catalog_import.parse_success filename=%s unique_courses=%s replace_catalog=%s',
+            filename, len(courses), replace_catalog,
+        )
     except ValueError as exc:
+        logger.warning('course_catalog_import.validation_failed filename=%s error=%s', filename, exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        error_ref = secrets.token_hex(4)
+        logger.exception(
+            'course_catalog_import.parse_crash reference=%s filename=%s',
+            error_ref, filename,
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=f'File Excel gagal dibaca oleh parser. Kode laporan: {error_ref}.',
+        ) from exc
 
     try:
         previous_active_count = db.query(Course).filter(Course.is_active.is_(True)).count()
@@ -1227,6 +1249,10 @@ async def import_data(
             .order_by(Course.code)
             .all()
         ]
+        logger.info(
+            'course_catalog_import.database_started filename=%s existing_active=%s incoming_courses=%s',
+            filename, previous_active_count, len(courses),
+        )
 
         if replace_catalog:
             db.query(Course).update({'is_active': False}, synchronize_session=False)
@@ -1256,17 +1282,42 @@ async def import_data(
                 'file_name': filename,
             },
         )
+        db.flush()
+        logger.info(
+            'course_catalog_import.database_flush_success filename=%s incoming_courses=%s',
+            filename, len(courses),
+        )
         db.commit()
     except SQLAlchemyError as exc:
         db.rollback()
+        error_ref = secrets.token_hex(4)
+        logger.exception(
+            'course_catalog_import.database_rejected reference=%s filename=%s incoming_courses=%s',
+            error_ref, filename, len(courses),
+        )
         raise HTTPException(
             status_code=409,
             detail=(
-                'Impor katalog tidak dapat disimpan karena database menolak perubahan. '
-                'Katalog sebelumnya tetap dipertahankan; periksa konsistensi kode mata kuliah dan coba kembali.'
+                'Database menolak penyimpanan katalog. Perubahan dibatalkan agar data lama tetap aman. '
+                f'Kode laporan: {error_ref}.'
             ),
         ) from exc
+    except Exception as exc:
+        db.rollback()
+        error_ref = secrets.token_hex(4)
+        logger.exception(
+            'course_catalog_import.save_crash reference=%s filename=%s incoming_courses=%s',
+            error_ref, filename, len(courses),
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f'Impor gagal pada tahap penyimpanan. Kode laporan: {error_ref}.',
+        ) from exc
 
+    logger.info(
+        'course_catalog_import.complete filename=%s imported_courses=%s replace_catalog=%s',
+        filename, len(courses), replace_catalog,
+    )
     return {
         'status': 'ok',
         'rows_received': len(courses),
