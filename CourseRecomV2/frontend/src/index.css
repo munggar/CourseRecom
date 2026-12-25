@@ -3568,3 +3568,108 @@ textarea:focus {
   .program-interest-save-row { align-items: stretch; }
   .program-interest-save-row .btn { width: 100%; }
 }
+\n
+/* Loading polish: keep activity feedback clear without covering the app header. */
+.network-activity {
+  position: fixed;
+  z-index: 1001;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  pointer-events: none;
+}
+.network-activity-authenticated { top: 68px; }
+.network-activity-track {
+  height: 3px;
+  background: rgb(8 118 111 / 12%);
+}
+.network-activity-track > span {
+  width: 30%;
+  background: linear-gradient(90deg, #08766f 0%, #48c9b4 52%, #08766f 100%);
+  box-shadow: 0 0 10px rgb(8 118 111 / 22%);
+}
+.skeleton-heading {
+  margin: 0 0 2px;
+}
+.skeleton-heading-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 13px 16px;
+  border: 1px solid #d8e8e7;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff, #f5faf9);
+  box-shadow: 0 4px 14px rgb(23 43 58 / 4%);
+}
+.skeleton-heading-status > div {
+  display: grid;
+  gap: 2px;
+}
+.skeleton-heading-status strong {
+  color: var(--ink);
+  font-size: .94rem;
+  font-weight: 750;
+  line-height: 1.35;
+}
+.skeleton-heading-status > div > span {
+  color: var(--muted);
+  font-size: .82rem;
+  line-height: 1.45;
+}
+.skeleton-status-spinner {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  border: 2px solid #c8e4df;
+  border-top-color: var(--teal);
+  border-radius: 50%;
+  animation: network-spin .8s linear infinite;
+}
+.page-skeleton {
+  gap: 16px;
+}
+.page-skeleton-dashboard .skeleton-stats { gap: 12px; }
+.page-skeleton-dashboard .skeleton-stat,
+.page-skeleton-dashboard .skeleton-panel {
+  padding: 15px;
+  gap: 11px;
+  border-radius: 13px;
+}
+.page-skeleton-dashboard .skeleton-number { height: 27px; }
+.page-skeleton-dashboard .skeleton-chart {
+  height: 142px;
+  border-radius: 10px;
+}
+.page-skeleton-dashboard .skeleton-row {
+  height: 38px;
+}
+.page-skeleton-dashboard .skeleton-dashboard-grid { gap: 14px; }
+.page-skeleton .skeleton-shape {
+  background: linear-gradient(110deg, #edf2f3 8%, #e6edef 18%, #edf2f3 33%);
+  background-size: 220% 100%;
+}
+.page-skeleton .skeleton-shape::after {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 54%), transparent);
+}
+@media (max-width: 760px) {
+  .network-activity-authenticated { top: 64px; }
+  .skeleton-heading-status {
+    width: 100%;
+    padding: 12px 13px;
+  }
+  .page-skeleton-dashboard .skeleton-stats { gap: 10px; }
+  .page-skeleton-dashboard .skeleton-stat { padding: 12px; }
+  .page-skeleton-dashboard .skeleton-chart { height: 132px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .network-activity-track > span,
+  .skeleton-status-spinner,
+  .page-skeleton .skeleton-shape::after {
+    animation: none !important;
+  }
+  .page-skeleton .skeleton-shape::after { opacity: 0; }
+}
