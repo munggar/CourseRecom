@@ -248,12 +248,17 @@ function SkeletonShape({ className = '' }) {
   return <span className={`skeleton-shape ${className}`} aria-hidden="true" />;
 }
 
-function NetworkActivityIndicator({ count }) {
+function NetworkActivityIndicator({ count, authenticated = false }) {
   if (!count) return null;
   return (
-    <div className="network-activity" role="status" aria-live="polite" aria-label={`Memproses ${count} permintaan`}>
+    <div
+      className={`network-activity${authenticated ? ' network-activity-authenticated' : ''}`}
+      role="status"
+      aria-live="polite"
+      aria-label={`Memuat data, ${count} proses aktif`}
+    >
       <span className="network-activity-track" aria-hidden="true"><span /></span>
-      <span className="network-activity-message"><span className="network-activity-spinner" aria-hidden="true" />Memuat data{count > 1 ? ` (${count} proses)` : '...'}</span>
+      <span className="sr-only">Sedang memuat data{count > 1 ? `, ${count} proses berjalan` : ''}.</span>
     </div>
   );
 }
@@ -264,6 +269,20 @@ function PageSkeleton({ variant = 'content' }) {
   const table = ['roster', 'riwayat', 'riwayat-pa', 'kelas', 'akun-dosen', 'admin', 'kurikulum'].includes(variant);
   const form = ['khs', 'profil', 'minat'].includes(variant);
   const pageLabel = login ? 'sesi' : variant === 'content' ? 'halaman' : variant;
+  const loadingTitle = dashboard
+    ? 'Menyiapkan dashboard'
+    : table
+      ? 'Memuat daftar data'
+      : form
+        ? 'Menyiapkan formulir'
+        : 'Memuat halaman';
+  const loadingDescription = dashboard
+    ? 'Mengambil ringkasan, aktivitas, dan informasi akademik terbaru.'
+    : table
+      ? 'Mengambil data dan menyiapkan tabel agar siap digunakan.'
+      : form
+        ? 'Menyiapkan informasi dan komponen formulir.'
+        : 'Menyiapkan komponen halaman.';
 
   if (login) {
     return (
@@ -286,9 +305,14 @@ function PageSkeleton({ variant = 'content' }) {
   return (
     <section className={`page-skeleton page-skeleton-${dashboard ? 'dashboard' : table ? 'table' : form ? 'form' : 'content'}`} role="status" aria-label={`Memuat ${pageLabel}`}>
       <span className="sr-only">Memuat konten {pageLabel}.</span>
-      <div className="skeleton-heading" aria-hidden="true">
-        <SkeletonShape className="skeleton-title" />
-        <SkeletonShape className="skeleton-copy" />
+      <div className="skeleton-heading">
+        <div className="skeleton-heading-status">
+          <span className="skeleton-status-spinner" aria-hidden="true" />
+          <div>
+            <strong>{loadingTitle}</strong>
+            <span>{loadingDescription}</span>
+          </div>
+        </div>
       </div>
       {dashboard ? (
         <>
@@ -4723,7 +4747,7 @@ function App() {
 
   return (
     <div className="app-shell authenticated-shell">
-      <NetworkActivityIndicator count={networkRequestCount} />
+      <NetworkActivityIndicator count={networkRequestCount} authenticated />
       <header className="topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <img src="/logo.png" alt="CourseRecom" style={{ width: 46, height: 46 }} />
