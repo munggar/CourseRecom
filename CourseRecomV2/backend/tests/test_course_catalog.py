@@ -61,3 +61,41 @@ def test_csv_catalog_import_keeps_merge_behavior():
     assert replaces_catalog is False
     assert courses[0]['code'] == 'TI001'
     assert courses[0]['available_semesters'] == '1'
+
+
+def test_headerless_faculty_workbook_imports_semester_blocks_and_excel_numeric_codes():
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = 'Prasyarat Mata Kuliah'
+    worksheet.append(['DAFTAR MATA KULIAH, KATEGORI, DAN PRASYARAT PENGAMBILAN'])
+    worksheet.append(['Program Studi Sistem dan Teknologi Informasi (S1)'])
+    worksheet.append(['SEMESTER 1'])
+    worksheet.append(['Semester 1', '03045001', 'Algoritma Dasar', 'Inti Teknologi', 3, 'Tidak Ada', 'Wajib Semester 1'])
+    # Numeric cells may have lost a leading zero when the workbook was edited.
+    worksheet.append(['Semester 1', 3045002, 'Pendidikan Pancasila', 'MKWU', 2, 'Tidak Ada', 'Wajib Semester 1'])
+    # This numeric code would collide with a different explicit text code if
+    # a leading zero were added blindly; keep the numeric source value distinct.
+    worksheet.append(['Semester 1', 3045022, 'Bahasa Indonesia', 'MKWU', 2, 'Tidak Ada', 'Wajib Semester 1'])
+    worksheet.append(['SEMESTER 5'])
+    worksheet.append(['Semester 5', 3045078, 'Inovasi dan Pemikiran Desain', 'Matkul Pengayaan', 3, 'Tidak Ada', 'Dapat diambil di semester 5/6'])
+    worksheet.append(['SEMESTER 6'])
+    worksheet.append(['Semester 6', '03045078', 'Inovasi dan Pemikiran Desain', 'Matkul Pengayaan', 3, 'Tidak Ada', 'Dapat diambil di semester 5/6'])
+    worksheet.append(['Semester 2', '03045022', 'Bahasa Inggris', 'MKWU', 2, 'Tidak Ada', 'Wajib Semester 2'])
+
+    content = BytesIO()
+    workbook.save(content)
+
+    courses, replaces_catalog = parse_course_catalog(content.getvalue(), 'prasyarat_mata_kuliah.xlsx')
+
+    assert replaces_catalog is True
+    assert len(courses) == 5
+    pancasila = next(item for item in courses if item['name'] == 'Pendidikan Pancasila')
+    assert pancasila['code'] == '03045002'
+    communication = next(item for item in courses if item['name'] == 'Bahasa Indonesia')
+    assert communication['code'] == '3045022'
+    english = next(item for item in courses if item['name'] == 'Bahasa Inggris')
+    assert english['code'] == '03045022'
+    innovation = next(item for item in courses if item['name'] == 'Inovasi dan Pemikiran Desain')
+    assert innovation['code'] == '03045078'
+    assert innovation['available_semesters'] == '5,6'
+    assert innovation['description'] == 'Dapat diambil di semester 5/6'
