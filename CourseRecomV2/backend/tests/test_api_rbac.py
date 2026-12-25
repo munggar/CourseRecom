@@ -446,7 +446,7 @@ def test_admin_override_can_unlock_and_replace_courses():
     admin_nim = admin.nim
     student_nim = student.nim
     # The seeded semester-five schedule includes six mandatory courses.
-    core = {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016', '03045097', '03045104'}
+    core = {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016'}
     sections = {
         row.course_code: row.id for row in db.query(CourseClass).filter(
             CourseClass.course_code.in_(core), CourseClass.class_name == '5A',
@@ -467,7 +467,7 @@ def test_admin_override_can_unlock_and_replace_courses():
             },
         )
         assert incomplete.status_code == 422
-        assert all(code in incomplete.text for code in core)
+        assert all(code in incomplete.text for code in core), incomplete.text
         response = client.patch(
             f'/api/admin/study-plans/{plan_id}/override',
             headers=headers,
@@ -775,7 +775,7 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         full_name='Mahasiswa Review',
         role='mahasiswa',
         password_hash=get_password_hash('password-mhs'),
-        semester=3,
+        semester=4,
         ipk=3.0,
     )
     teacher = User(
@@ -793,9 +793,9 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         code='TST401',
         name='Sistem Informasi',
         sks=3,
-        semester=4,
-        available_semesters='4',
-        category='Pilihan',
+        semester=5,
+        available_semesters='5',
+        category='Matkul Pengayaan',
         prerequisite_codes='TST301',
         is_active=True,
     ))
@@ -803,8 +803,8 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         code='TST402',
         name='Analisis Proses Bisnis',
         sks=3,
-        semester=4,
-        available_semesters='4',
+        semester=5,
+        available_semesters='5',
         category='Matkul Pengayaan',
         prerequisite_codes='',
         is_active=True,
@@ -824,14 +824,14 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         filename='riwayat.json',
         sha256='b' * 64,
         status='confirmed',
-        parsed_data='{"metadata":{"current_semester":3,"ipk":3.0}}',
+        parsed_data='{"metadata":{"current_semester":4,"ipk":3.0}}',
         created_at=datetime.now(timezone.utc).replace(tzinfo=None),
         updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     ))
     db.commit()
     plan = StudyPlan(
         student_id=student.id,
-        semester=4,
+        semester=5,
         courses_json='[{"code":"TST401","name":"Sistem Informasi","sks":3,"score":80,"reasons":["Sesuai kurikulum"],"prerequisite_text":"TST301"}]',
         status='pending',
         advisor_note='',
@@ -928,11 +928,23 @@ def test_teacher_reviews_submitted_study_plan_with_guidance_note():
         assert approved.status_code == 200
         assert approved.json()['status'] == 'approved'
         assert client.get('/api/dosen/rencana-studi', headers=student_headers).status_code == 403
-        assert client.patch(
+        reopened_for_revision = client.patch(
             f'/api/dosen/rencana-studi/{plan_id}',
             headers=teacher_headers,
-            json={'status': 'revision_requested', 'advisor_note': 'Ubah lagi.'},
-        ).status_code == 409
+            json={
+                'status': 'revision_requested',
+                'advisor_note': 'Mohon ganti mata kuliah pilihan ini.',
+                'rejected_course_codes': ['TST402'],
+            },
+        )
+        assert reopened_for_revision.status_code == 200, reopened_for_revision.text
+        assert reopened_for_revision.json()['status'] == 'revision_requested'
+        assert reopened_for_revision.json()['advisor_note'] == 'Mohon ganti mata kuliah pilihan ini.'
+        student_plans = client.get('/api/mahasiswa/rencana-studi', headers=student_headers)
+        reopened_plan = next(item for item in student_plans.json() if item['id'] == plan_id)
+        assert reopened_plan['status'] == 'revision_requested'
+        assert reopened_plan['advisor_note'] == 'Mohon ganti mata kuliah pilihan ini.'
+        assert reopened_plan['advisor_feedback'][0]['course_code'] == 'TST402'
     finally:
         db = SessionLocal()
         try:
@@ -958,7 +970,17 @@ def test_admin_dashboard_returns_live_totals_and_course_counts_for_semesters_one
     student_nim = f'AN{suffix}'
     advisor_nim = f'AD{suffix}'
     course_code = f'CH{suffix}'
+    enrichment_code = f'EN{suffix}'
+    specialization_code = f'SP{suffix}'
+    prodi_choice_code = f'PC{suffix}'
     db = SessionLocal()
+    token = create_access_token('admin', 'admin')
+    baseline_response = client.get('/api/admin/dashboard', headers={'Authorization': 'Bearer ' + token})
+    assert baseline_response.status_code == 200
+    baseline_counts = {
+        item['semester']: item['count']
+        for item in baseline_response.json()['analytics']['courses_by_semester']
+    }
     student = User(
         nim=student_nim,
         full_name='Mahasiswa Analitik',
@@ -977,10 +999,41 @@ def test_admin_dashboard_returns_live_totals_and_course_counts_for_semesters_one
         sks=3,
         semester=1,
         available_semesters='1,8,9',
-        category='Pilihan',
+        category='Inti Teknologi & Pemrograman',
+        description='Wajib Semester 1',
         is_active=True,
     )
-    db.add_all([student, advisor, course])
+    enrichment = Course(
+        code=enrichment_code,
+        name='Pengayaan Kursus Uji',
+        sks=2,
+        semester=3,
+        available_semesters='3,5,7',
+        category='Matkul Pengayaan',
+        description='Dapat diambil di semester 3/5/7',
+        is_active=True,
+    )
+    specialization = Course(
+        code=specialization_code,
+        name='Peminatan Kursus Uji',
+        sks=2,
+        semester=4,
+        available_semesters='4,5,7',
+        category='Peminatan Kecerdasan Bisnis',
+        description='Peminatan Kecerdasan Bisnis',
+        is_active=True,
+    )
+    prodi_choice = Course(
+        code=prodi_choice_code,
+        name='Pilihan Prodi Kursus Uji',
+        sks=2,
+        semester=6,
+        available_semesters='6,8',
+        category='Pilihan Prodi',
+        description='Pilih salah satu',
+        is_active=True,
+    )
+    db.add_all([student, advisor, course, enrichment, specialization, prodi_choice])
     db.commit()
     db.refresh(student)
     db.add(KhsDocument(
@@ -995,7 +1048,6 @@ def test_admin_dashboard_returns_live_totals_and_course_counts_for_semesters_one
     db.close()
 
     try:
-        token = create_access_token('admin', 'admin')
         response = client.get('/api/admin/dashboard', headers={'Authorization': 'Bearer ' + token})
         assert response.status_code == 200
         analytics = response.json()['analytics']
@@ -1004,14 +1056,19 @@ def test_admin_dashboard_returns_live_totals_and_course_counts_for_semesters_one
         assert analytics['total_advisors'] >= 1
         assert len(analytics['courses_by_semester']) == 8
         semester_counts = {item['semester']: item['count'] for item in analytics['courses_by_semester']}
-        assert semester_counts[1] >= 1
-        assert semester_counts[8] >= 1
+        assert semester_counts[1] == baseline_counts[1] + 1
+        assert semester_counts[3] == baseline_counts[3]
+        assert semester_counts[4] == baseline_counts[4]
+        assert semester_counts[5] == baseline_counts[5] + 2
+        assert semester_counts[6] == baseline_counts[6]
+        assert semester_counts[7] == baseline_counts[7] + 2
+        assert semester_counts[8] == baseline_counts[8]
         assert 9 not in semester_counts
         assert analytics['total_active_courses'] >= 1
     finally:
         db = SessionLocal()
         db.query(KhsDocument).filter(KhsDocument.filename == 'analitik.pdf').delete(synchronize_session=False)
-        db.query(Course).filter(Course.code == course_code).delete(synchronize_session=False)
+        db.query(Course).filter(Course.code.in_([course_code, enrichment_code, specialization_code, prodi_choice_code])).delete(synchronize_session=False)
         db.query(User).filter(User.nim.in_([student_nim, advisor_nim])).delete(synchronize_session=False)
         db.commit()
         db.close()

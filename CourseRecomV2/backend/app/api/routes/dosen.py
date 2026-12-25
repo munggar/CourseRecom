@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from app.schemas import KprsReview, StudyPlanReview
 from app.services.academic import class_selection_map, validate_course_selection
 from app.services.audit import write_audit
+from app.services.recommendation import is_mandatory_course
 from app.services.capacity import (
     assert_course_capacity,
     begin_capacity_transaction,
@@ -111,18 +112,6 @@ def review_study_plan(
     plan = db.query(StudyPlan).filter(StudyPlan.id == plan_id).with_for_update().first()
     if not plan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Rencana studi tidak ditemukan.')
-    if plan.status == 'approved':
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail='Rencana studi yang sudah disetujui tidak dapat diubah.',
-        )
-    if plan.status != 'pending':
-        raise HTTPException(status_code=409, detail='Hanya KRS berstatus pending yang dapat direview.')
-    if payload.status == 'revision_requested':
-        if len(payload.advisor_note.strip()) < 10:
-            raise HTTPException(status_code=422, detail='Alasan revisi dosen PA wajib diisi minimal 10 karakter.')
-        if not payload.rejected_course_codes:
-            raise HTTPException(status_code=422, detail='Pilih minimal satu mata kuliah yang perlu direvisi.')
     student = db.query(User).filter(
         User.id == plan.student_id,
         User.role == 'mahasiswa',
@@ -130,6 +119,20 @@ def review_study_plan(
     ).first()
     if not student:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Rencana studi tidak ditemukan.')
+
+    previous_status = plan.status
+    if plan.status == 'approved' and payload.status != 'revision_requested':
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='KRS yang sudah disetujui hanya dapat dibuka kembali dengan permintaan revisi.',
+        )
+    if plan.status not in {'pending', 'approved'}:
+        raise HTTPException(status_code=409, detail='Hanya KRS pending atau disetujui yang dapat direview.')
+    if payload.status == 'revision_requested':
+        if len(payload.advisor_note.strip()) < 10:
+            raise HTTPException(status_code=422, detail='Alasan revisi dosen PA wajib diisi minimal 10 karakter.')
+        if not payload.rejected_course_codes:
+            raise HTTPException(status_code=422, detail='Pilih minimal satu mata kuliah yang perlu direvisi.')
 
     stored_courses = json.loads(plan.courses_json)
     if payload.status == 'revision_requested':
@@ -184,7 +187,7 @@ def review_study_plan(
         'study_plan_review',
         'study_plan',
         plan.id,
-        {'status': 'pending'},
+        {'status': previous_status},
         {'status': payload.status, 'advisor_note': payload.advisor_note, 'rejected_course_codes': payload.rejected_course_codes},
     )
     db.commit()

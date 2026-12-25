@@ -15,6 +15,7 @@ from app.services.recommendation import (
     _score_with_available_factors,
     _similar_students_factor,
     _similarity,
+    course_is_available_for_selection,
 )
 
 
@@ -336,6 +337,36 @@ def test_course_type_and_semester_notes_control_recommendation_eligibility():
     assert matches_selected_specialization(msi, 'Manajemen Teknologi Informasi')
     assert not matches_selected_specialization(kb, 'Manajemen Sistem Informasi')
     assert matches_selected_specialization(configurable_specialization, 'Analitika Pengalaman')
+
+
+def test_semester_rule_shows_only_mandatory_courses_in_semesters_one_to_four():
+    required = SimpleNamespace(category='Inti Teknologi & Pemrograman', description='Wajib Semester 3', semester=3)
+    enrichment = SimpleNamespace(category='Matkul Pengayaan', description='Dapat diambil di semester 3/5/7', semester=3)
+    specialization = SimpleNamespace(category='Peminatan Kecerdasan Bisnis', description='Peminatan Kecerdasan Bisnis', semester=4)
+    prodi_choice = SimpleNamespace(category='Pilihan Prodi', description='Pilih salah satu', semester=4)
+
+    assert course_is_available_for_selection(required, 3)
+    assert not course_is_available_for_selection(required, 4)
+    assert not course_is_available_for_selection(enrichment, 3)
+    assert not course_is_available_for_selection(enrichment, 4)
+    assert not course_is_available_for_selection(specialization, 4, 'Kecerdasan Bisnis')
+    assert not course_is_available_for_selection(prodi_choice, 4)
+
+
+def test_semester_five_to_eight_allow_enrichment_and_matching_specialization_only():
+    required = SimpleNamespace(category='MKWU / AIK', description='Wajib Semester 5', semester=5)
+    enrichment = SimpleNamespace(category='Matkul Pengayaan', description='Wajib Semester 3', semester=3)
+    kb = SimpleNamespace(category='Peminatan Kecerdasan Bisnis', description='', semester=6)
+    msi = SimpleNamespace(category='Peminatan Manajemen SI', description='', semester=6)
+    prodi_choice = SimpleNamespace(category='Pilihan Prodi', description='Pilih salah satu', semester=6)
+
+    assert course_is_available_for_selection(required, 5)
+    assert course_is_available_for_selection(enrichment, 5)
+    assert course_is_available_for_selection(enrichment, 7)
+    assert not course_is_available_for_selection(kb, 5, 'Manajemen Sistem Informasi')
+    assert course_is_available_for_selection(kb, 5, 'Kecerdasan Bisnis')
+    assert course_is_available_for_selection(msi, 6, 'Manajemen Sistem Informasi')
+    assert not course_is_available_for_selection(prodi_choice, 6)
 
 
 

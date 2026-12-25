@@ -77,6 +77,10 @@ def test_program_name_normalization_accepts_official_labels_and_abbreviations():
 
     assert normalize_program_name('Program Studi: Sistem dan Teknologi Informasi (STI)') == 'Sistem dan Teknologi Informasi'
     assert normalize_program_name('Prodi Teknik Informatika (TI)') == 'Teknik Informatika'
+    assert normalize_program_name('Teknik Mesin (TM)') == 'Teknik Mesin'
+    assert normalize_program_name('Program Studi Teknik Elektro (TE)') == 'Teknik Elektro'
+    assert normalize_program_name('Teknik Mesin') == 'Teknik Mesin'
+    assert normalize_program_name('Teknik Elektro') == 'Teknik Elektro'
     assert validate_program_interest('STI', 'Manajemen Sistem Informasi') == (
         'Sistem dan Teknologi Informasi',
         'Manajemen Sistem Informasi',

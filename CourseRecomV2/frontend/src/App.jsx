@@ -2446,7 +2446,8 @@ function App() {
   }, [studyPlans, recommendationResult.target_semester, setDraftCourses]);
 
   const reviewStudyPlan = async (planId, status) => {
-    const advisorNote = (reviewNotes[planId] ?? '').trim();
+    const plan = studyPlans.find((item) => item.id === planId);
+    const advisorNote = (reviewNotes[planId] ?? (plan?.status === 'approved' ? '' : plan?.advisor_note ?? '')).trim();
     const rejectedCourseCodes = reviewRejectedCourses[planId] ?? [];
     if (status === 'revision_requested' && advisorNote.length < 10) {
       setActionMessage('Alasan revisi wajib diisi minimal 10 karakter.');
@@ -2468,6 +2469,10 @@ function App() {
           ? { ...plan, status: result.status, advisor_note: result.advisor_note, updated_at: result.updated_at }
           : plan
       )));
+      if (status === 'approved') {
+        setReviewNotes((previous) => ({ ...previous, [planId]: '' }));
+        setReviewRejectedCourses((previous) => ({ ...previous, [planId]: [] }));
+      }
       setActionMessage(status === 'approved' ? 'Rencana studi disetujui.' : 'Catatan revisi berhasil dikirim.');
     } catch (error) {
       setActionMessage(error.message || 'Review rencana studi gagal disimpan.');
@@ -3089,7 +3094,7 @@ function App() {
                   minLength="10"
                   maxLength="2000"
                   placeholder="Jelaskan alasan akademik revisi (minimal 10 karakter)"
-                  value={reviewNotes[plan.id] ?? plan.advisor_note ?? ''}
+                  value={reviewNotes[plan.id] ?? (plan.status === 'approved' ? '' : plan.advisor_note ?? '')}
                   onChange={(event) => setReviewNotes((previousNotes) => ({
                     ...previousNotes,
                     [plan.id]: event.target.value,
@@ -3097,8 +3102,7 @@ function App() {
                 />
                 <small className="muted">Wajib diisi minimal 10 karakter ketika meminta revisi. Catatan ini akan diteruskan kepada mahasiswa.</small>
               </label>
-              {plan.status !== 'approved' && (
-                <fieldset className="course-edit-field" style={{ marginTop: 10 }}>
+              <fieldset className="course-edit-field" style={{ marginTop: 10 }}>
                   <legend>Mata kuliah yang perlu direvisi</legend>
                   <p className="muted">Pilih mata kuliah yang ditolak/diminta untuk diganti. Mata kuliah wajib tidak dapat ditolak.</p>
                   <div className="interest-options">
@@ -3121,10 +3125,9 @@ function App() {
                       );
                     })}
                   </div>
-                </fieldset>
-              )}
-              {plan.status !== 'approved' && (
-                <div className="preview-actions">
+              </fieldset>
+              <div className="preview-actions">
+                {plan.status !== 'approved' && (
                   <button
                     className="btn primary"
                     type="button"
@@ -3133,16 +3136,16 @@ function App() {
                   >
                     Setujui rencana studi
                   </button>
-                  <button
-                    className="btn outline"
-                    type="button"
-                    disabled={studyPlanBusy || (reviewNotes[plan.id] ?? plan.advisor_note ?? '').trim().length < 10 || !(reviewRejectedCourses[plan.id] ?? []).length}
-                    onClick={() => reviewStudyPlan(plan.id, 'revision_requested')}
-                  >
-                    Kirim catatan revisi
-                  </button>
-                </div>
-              )}
+                )}
+                <button
+                  className="btn outline"
+                  type="button"
+                  disabled={studyPlanBusy || (reviewNotes[plan.id] ?? (plan.status === 'approved' ? '' : plan.advisor_note ?? '')).trim().length < 10 || !(reviewRejectedCourses[plan.id] ?? []).length}
+                  onClick={() => reviewStudyPlan(plan.id, 'revision_requested')}
+                >
+                  {plan.status === 'approved' ? 'Kirim revisi ke mahasiswa' : 'Kirim catatan revisi'}
+                </button>
+              </div>
             </section>
           )) : <p className="muted">Belum ada rencana studi yang diajukan mahasiswa.</p>}
         </div>

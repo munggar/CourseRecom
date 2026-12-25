@@ -37,7 +37,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
     nim = 'TESTKHS9001'
     db = SessionLocal()
     db.query(Course).filter(Course.code.in_([
-        'TST301', 'TST302', 'TST305', 'TST306', '09045026', 'TST309',
+        'TST301', 'TST302', 'TST305', 'TST306', 'TST310', 'TST309',
         'TST308', 'TST303', 'TST304',
     ])).delete(synchronize_session=False)
     db.query(User).filter(User.nim.in_([nim, 'TESTPEER9001'])).delete(synchronize_session=False)
@@ -62,34 +62,34 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
         password_hash=get_password_hash('test-password'),
     )
     eligible = Course(
-        code='TST301', name='Kursus Layak', sks=3, semester=3, category='Matkul Pengayaan Software Engineering',
+        code='TST301', name='Kursus Layak', sks=3, semester=5, category='Matkul Pengayaan Software Engineer',
         prerequisite_codes='PRE001',
     )
     missing_prereq = Course(
-        code='TST302', name='Kursus Prasyarat', sks=3, semester=3, category='Matkul Pengayaan',
+        code='TST302', name='Kursus Prasyarat', sks=3, semester=5, category='Matkul Pengayaan',
         prerequisite_codes='MISSING',
     )
     d_grade_prereq = Course(
-        code='TST305', name='Prasyarat Nilai D', sks=3, semester=3, category='Matkul Pengayaan',
+        code='TST305', name='Prasyarat Nilai D', sks=3, semester=5, category='Matkul Pengayaan',
         prerequisite_codes='PRE002',
     )
     failed_grade_prereq = Course(
-        code='TST306', name='Prasyarat Nilai E', sks=3, semester=3, category='Matkul Pengayaan',
+        code='TST306', name='Prasyarat Nilai E', sks=3, semester=5, category='Matkul Pengayaan',
         prerequisite_codes='PRE003',
     )
     jaringan_course = Course(
-        code='09045026', name='Jaringan Komputer dan Komunikasi Data', sks=3,
-        semester=3, category='Jaringan',
+        code='TST310', name='Jaringan Komputer dan Komunikasi Data', sks=3,
+        semester=5, category='Jaringan',
     )
     jaringan_prereq_course = Course(
-        code='TST309', name='Kursus dengan Prasyarat Jaringan', sks=3, semester=3,
-        category='Matkul Pengayaan Jaringan', prerequisite_codes='09045026',
+        code='TST309', name='Kursus dengan Prasyarat Jaringan', sks=3, semester=5,
+        category='Matkul Pengayaan Jaringan', prerequisite_codes='PRE001',
     )
     failed_repeat_course = Course(
-        code='TST308', name='Kursus yang Harus Diulang', sks=3, semester=3, category='Matkul Pengayaan',
+        code='TST308', name='Kursus yang Harus Diulang', sks=3, semester=5, category='Matkul Pengayaan',
     )
     previously_passed = Course(
-        code='TST303', name='Kursus Pernah Lulus', sks=3, semester=3, category='Matkul Pengayaan',
+        code='TST303', name='Kursus Pernah Lulus', sks=3, semester=5, category='Matkul Pengayaan',
         prerequisite_codes='',
     )
     multi_semester_course = Course(
@@ -118,7 +118,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             student_id=peer_id,
             course_code='PEER301',
             course_name='Kursus Layak',
-            semester=3,
+            semester=5,
             grade='A',
         ),
     ])
@@ -131,7 +131,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
                 'nim': nim,
                 'full_name': 'Mahasiswa Uji',
                 'program_study': 'Teknik Informatika',
-                'current_semester': 2,
+                'current_semester': 4,
                 'ipk': 3.4,
             },
             'semesters': [
@@ -184,7 +184,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
                 'nim': nim,
                 'full_name': 'Mahasiswa Uji',
                 'program_study': 'Teknik Informatika',
-                'current_semester': 2,
+                'current_semester': 4,
                 'ipk': 4.0,
                 'ip_semesters': {'1': 3.5},
                 'courses': [
@@ -201,7 +201,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             assert missing_ips.status_code == 422
             assert 'IPS wajib diisi' in missing_ips.text
 
-            confirmation_payload['ip_semesters'] = {'1': 3.5, '2': 3.4}
+            confirmation_payload['ip_semesters'] = {'1': 3.5, '2': 3.4, '3': 3.5, '4': 3.2}
             confirmation = client.post(
                 confirmation_url,
                 headers=headers,
@@ -236,12 +236,12 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
 
             profile_after_confirmation = client.get('/api/mahasiswa/profil', headers=headers)
             assert profile_after_confirmation.status_code == 200
-            assert profile_after_confirmation.json()['ipk'] == 3.45
+            assert profile_after_confirmation.json()['ipk'] == 3.4
 
             result = client.get('/api/mahasiswa/rekomendasi', headers=headers)
             assert result.status_code == 200
             recommendation_data = result.json()
-            assert recommendation_data['target_semester'] == 3
+            assert recommendation_data['target_semester'] == 5
             assert recommendation_data['profile']['kuota_sks'] == 24
             recommended_codes = {item['code'] for item in recommendation_data['recommendations']}
             rejected_codes = {item['code'] for item in recommendation_data['rejected']}
@@ -268,7 +268,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             )
             assert multi_semester_recommendation['description'] == 'Catatan dari katalog.'
             assert multi_semester_recommendation['prerequisite_text'] == 'PRE001 wajib lulus'
-            assert multi_semester_recommendation['semester'] == 3
+            assert multi_semester_recommendation['semester'] == 5
             assert next(
                 item for item in recommendation_data['recommendations'] if item['code'] == 'TST301'
             )['factors']['interest'] == 100
@@ -337,7 +337,7 @@ def test_khs_preview_is_not_saved_until_confirmation_and_rules_filter_courses(mo
             )
             assert submission.status_code == 201, submission.text
             submitted_plan = submission.json()
-            assert submitted_plan['semester'] == 3
+            assert submitted_plan['semester'] == 5
             assert submitted_plan['status'] == 'pending'
             assert submitted_plan['courses'][0]['code'] == 'TST301'
             db = SessionLocal()

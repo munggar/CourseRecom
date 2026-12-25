@@ -75,14 +75,16 @@ def get_program_interest_catalog(db=None):
 def normalize_program_name(value: str) -> str:
     normalized = " ".join((value or "").strip().lower().split())
     normalized = re.sub(r"^(?:program studi|prodi)\s*[:\-]?\s*", "", normalized)
-    normalized = re.sub(r"\s*\((?:sti|ti|trm)\)\s*$", "", normalized)
+    normalized = re.sub(r"\s*\((?:sti|ti|tm|te|trm)\)\s*$", "", normalized)
     aliases = {
         "sti": "Sistem dan Teknologi Informasi",
         "sistem informasi": "Sistem dan Teknologi Informasi",
         "sistem dan teknologi informasi": "Sistem dan Teknologi Informasi",
         "ti": "Teknik Informatika",
         "teknik informatika": "Teknik Informatika",
+        "tm": "Teknik Mesin",
         "teknik mesin": "Teknik Mesin",
+        "te": "Teknik Elektro",
         "teknik elektro": "Teknik Elektro",
         "trm": "Teknologi Rekayasa Mekatronika",
         "teknologi rekayasa mekatronika": "Teknologi Rekayasa Mekatronika",
