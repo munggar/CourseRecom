@@ -1257,9 +1257,15 @@ async def import_data(
             },
         )
         db.commit()
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
         db.rollback()
-        raise
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                'Impor katalog tidak dapat disimpan karena database menolak perubahan. '
+                'Katalog sebelumnya tetap dipertahankan; periksa konsistensi kode mata kuliah dan coba kembali.'
+            ),
+        ) from exc
 
     return {
         'status': 'ok',
