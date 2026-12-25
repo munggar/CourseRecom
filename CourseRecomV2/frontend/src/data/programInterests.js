@@ -43,14 +43,18 @@ export const PROGRAM_INTERESTS = {
   },
 };
 export const canonicalProgramName = (value) => {
-  const normalized = String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const normalized = String(value || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    .replace(/^(?:program studi|prodi)\s*[:-]?\s*/, '')
+    .replace(/\s*\((?:sti|ti|tm|te|trm)\)\s*$/, '');
   const aliases = {
     sti: 'Sistem dan Teknologi Informasi',
     'sistem informasi': 'Sistem dan Teknologi Informasi',
     'sistem dan teknologi informasi': 'Sistem dan Teknologi Informasi',
     ti: 'Teknik Informatika',
     'teknik informatika': 'Teknik Informatika',
+    tm: 'Teknik Mesin',
     'teknik mesin': 'Teknik Mesin',
+    te: 'Teknik Elektro',
     'teknik elektro': 'Teknik Elektro',
     trm: 'Teknologi Rekayasa Mekatronika',
     'teknologi rekayasa mekatronika': 'Teknologi Rekayasa Mekatronika',
