@@ -49,15 +49,33 @@ const IS_PRODUCTION_ENVIRONMENT = String(import.meta.env.VITE_ENVIRONMENT || '')
 const INITIAL_YEAR = new Date().getFullYear();
 const DEFAULT_ACADEMIC_YEAR = `${INITIAL_YEAR}/${INITIAL_YEAR + 1}`;
 let activeNetworkRequests = 0;
+let activeMutationRequests = 0;
 
-async function trackedFetch(input, init = {}) {
-  activeNetworkRequests += 1;
-  window.dispatchEvent(new CustomEvent('courserecom:network-activity', { detail: { active: activeNetworkRequests } }));
+function dispatchNetworkActivity() {
+  window.dispatchEvent(new CustomEvent('courserecom:network-activity', {
+    detail: { active: activeNetworkRequests, mutations: activeMutationRequests },
+  }));
+}
+
+async function trackedFetch(input, init = {}, { suppressLoader = false } = {}) {
+  const method = String(init.method || 'GET').toUpperCase();
+  const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+  const trackActivity = !suppressLoader;
+
+  if (trackActivity) {
+    activeNetworkRequests += 1;
+    if (isMutation) activeMutationRequests += 1;
+    dispatchNetworkActivity();
+  }
+
   try {
     return await fetch(input, init);
   } finally {
-    activeNetworkRequests = Math.max(0, activeNetworkRequests - 1);
-    window.dispatchEvent(new CustomEvent('courserecom:network-activity', { detail: { active: activeNetworkRequests } }));
+    if (trackActivity) {
+      activeNetworkRequests = Math.max(0, activeNetworkRequests - 1);
+      if (isMutation) activeMutationRequests = Math.max(0, activeMutationRequests - 1);
+      dispatchNetworkActivity();
+    }
   }
 }
 
@@ -139,13 +157,12 @@ async function apiRequest(path, options = {}) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const requestOptions = { ...options };
-  delete requestOptions.suppressLoader;
+  const { suppressLoader = false, ...requestOptions } = options;
   const response = await trackedFetch(`${API_BASE}${path}`, {
     ...requestOptions,
     credentials: 'same-origin',
     headers,
-  });
+  }, { suppressLoader });
   expireSessionOnUnauthorized(response, path);
 
   const contentType = response.headers.get('content-type') || '';
@@ -248,17 +265,24 @@ function SkeletonShape({ className = '' }) {
   return <span className={`skeleton-shape ${className}`} aria-hidden="true" />;
 }
 
-function NetworkActivityIndicator({ count, authenticated = false }) {
+function NetworkActivityIndicator({ count, mutationCount = 0, authenticated = false }) {
   if (!count) return null;
+  const saving = mutationCount > 0;
+  const statusText = saving ? 'Menyimpan perubahan...' : 'Memuat data...';
   return (
     <div
-      className={`network-activity${authenticated ? ' network-activity-authenticated' : ''}`}
+      className={`network-activity${authenticated ? ' network-activity-authenticated' : ''}${saving ? ' network-activity-saving' : ''}`}
       role="status"
       aria-live="polite"
-      aria-label={`Memuat data, ${count} proses aktif`}
+      aria-label={`${saving ? 'Menyimpan perubahan' : 'Memuat data'}, ${count} proses aktif`}
     >
       <span className="network-activity-track" aria-hidden="true"><span /></span>
-      <span className="sr-only">Sedang memuat data{count > 1 ? `, ${count} proses berjalan` : ''}.</span>
+      <span className="network-activity-message">
+        <span className="network-activity-spinner" aria-hidden="true" />
+        {statusText}
+        {count > 1 && <small>{count} proses</small>}
+      </span>
+      <span className="sr-only">{statusText} {count > 1 ? `${count} proses berjalan.` : ''}</span>
     </div>
   );
 }
@@ -512,22 +536,22 @@ function App() {
     capacity: 40,
   });
   const [loading, setLoading] = useState(false);
-  const [loginError, setLoginError] = useState('');
+  const [loginError, setLoginErrorState] = useState('');
   const [profileDraft, setProfileDraft] = useState('Kecerdasan Bisnis');
   const [accountProfileDraft, setAccountProfileDraft] = useState({
     full_name: '', email: '', username: '', phone_number: '', program_study: '', angkatan: '',
   });
   const [passwordDraft, setPasswordDraft] = useState({ current_password: '', new_password: '', confirmation: '' });
-  const [importStatus, setImportStatus] = useState('');
+  const [importStatus, setImportStatusState] = useState('');
   const [khsPreview, setKhsPreview] = useState(null);
   const [historyEditId, setHistoryEditId] = useState(null);
   const [historyEditDraft, setHistoryEditDraft] = useState(null);
   const [historyEditBusy, setHistoryEditBusy] = useState(false);
   const [khsFiles, setKhsFiles] = useState([]);
   const [khsBusy, setKhsBusy] = useState(false);
-  const [khsError, setKhsError] = useState('');
-  const [modelStatus, setModelStatus] = useState('');
-  const [actionMessage, setActionMessage] = useState('');
+  const [khsError, setKhsErrorState] = useState('');
+  const [modelStatus, setModelStatusState] = useState('');
+  const [actionMessage, setActionMessageState] = useState('');
   const [officialKrsPreviewUrl, setOfficialKrsPreviewUrl] = useState('');
   const [officialKrsPreviewPlanId, setOfficialKrsPreviewPlanId] = useState(null);
   const [officialKrsPreviewBusy, setOfficialKrsPreviewBusy] = useState(false);
@@ -569,15 +593,45 @@ function App() {
     }
   }, []);
   const [toasts, setToasts] = useState([]);
+  const [networkMutationCount, setNetworkMutationCount] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   useEffect(() => {
-    const updateNetworkActivity = (event) => setNetworkRequestCount(Number(event.detail?.active) || 0);
+    const updateNetworkActivity = (event) => {
+      setNetworkRequestCount(Number(event.detail?.active) || 0);
+      setNetworkMutationCount(Number(event.detail?.mutations) || 0);
+    };
     window.addEventListener('courserecom:network-activity', updateNetworkActivity);
     return () => window.removeEventListener('courserecom:network-activity', updateNetworkActivity);
   }, []);
   const pushToast = useCallback((message, type = toastTypeFor(message)) => {
-    setToasts((previous) => [...previous.slice(-4), { id: `${Date.now()}-${Math.random()}`, message, type }]);
+    const text = String(message || '').trim();
+    if (!text) return;
+    setToasts((previous) => [...previous.slice(-3), { id: `${Date.now()}-${Math.random()}`, message: text, type }]);
   }, []);
+
+  // Route all action/status messages through the floating notification queue.
+  // Unlike an effect watching the text state, these wrappers also notify when
+  // the same message is produced by consecutive actions.
+  const setActionMessage = useCallback((message) => {
+    setActionMessageState(message);
+    if (message) pushToast(message);
+  }, [pushToast]);
+  const setImportStatus = useCallback((message) => {
+    setImportStatusState(message);
+    if (message) pushToast(message);
+  }, [pushToast]);
+  const setModelStatus = useCallback((message) => {
+    setModelStatusState(message);
+    if (message) pushToast(message);
+  }, [pushToast]);
+  const setLoginError = useCallback((message) => {
+    setLoginErrorState(message);
+    if (message) pushToast(message, 'error');
+  }, [pushToast]);
+  const setKhsError = useCallback((message) => {
+    setKhsErrorState(message);
+    if (message) pushToast(message, 'error');
+  }, [pushToast]);
   const deferToast = useCallback((message, type) => {
     const timeout = window.setTimeout(() => pushToast(message, type), 0);
     return () => window.clearTimeout(timeout);
@@ -727,31 +781,6 @@ function App() {
       .finally(() => { if (active) setStudentRosterStatsLoaded(true); });
     return () => { active = false; };
   }, [user?.role, view, pushToast]);
-
-  useEffect(() => {
-    if (actionMessage) return deferToast(actionMessage);
-    return undefined;
-  }, [actionMessage, deferToast]);
-
-  useEffect(() => {
-    if (loginError) return deferToast(loginError, 'error');
-    return undefined;
-  }, [deferToast, loginError]);
-
-  useEffect(() => {
-    if (khsError) return deferToast(khsError, 'error');
-    return undefined;
-  }, [deferToast, khsError]);
-
-  useEffect(() => {
-    if (importStatus) return deferToast(importStatus);
-    return undefined;
-  }, [deferToast, importStatus]);
-
-  useEffect(() => {
-    if (modelStatus) return deferToast(modelStatus);
-    return undefined;
-  }, [deferToast, modelStatus]);
 
   useEffect(() => {
     if (
@@ -2009,9 +2038,11 @@ function App() {
       formElement.reset();
       pushToast(result.message || 'Kelas berhasil diimpor.', 'success');
     } catch (error) {
+      const message = error.message || 'Impor kelas gagal.';
+      pushToast(message, 'error');
       if (!classImportErrors.length) {
-        // The inline error panel below displays the server's validation detail.
-        setClassImportErrors((previous) => previous.length ? previous : [{ baris: null, pesan: error.message || 'Impor kelas gagal.' }]);
+        // Keep the detailed row information visible as well as the floating toast.
+        setClassImportErrors((previous) => previous.length ? previous : [{ baris: null, pesan: message }]);
       }
     } finally {
       setClassImportBusy(false);
@@ -4679,7 +4710,7 @@ function App() {
   if (!user) {
     return (
       <div className="app-shell" style={{ padding: '40px 24px' }}>
-        <NetworkActivityIndicator count={networkRequestCount} />
+        <NetworkActivityIndicator count={networkRequestCount} mutationCount={networkMutationCount} />
         <div className="toast-viewport" aria-live="polite">
           {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />)}
         </div>
@@ -4754,7 +4785,7 @@ function App() {
 
   return (
     <div className="app-shell authenticated-shell">
-      <NetworkActivityIndicator count={networkRequestCount} authenticated />
+      <NetworkActivityIndicator count={networkRequestCount} mutationCount={networkMutationCount} authenticated />
       <header className="topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <img src="/logo.png" alt="CourseRecom" style={{ width: 46, height: 46 }} />
