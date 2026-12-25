@@ -1233,13 +1233,19 @@ async def import_data(
     except Exception as exc:
         error_ref = secrets.token_hex(4)
         logger.exception(
-            'course_catalog_import.parse_crash reference=%s filename=%s',
-            error_ref, filename,
+            'course_catalog_import.parse_crash reference=%s filename=%s exception_type=%s',
+            error_ref, filename, type(exc).__name__,
         )
-        raise HTTPException(
-            status_code=422,
-            detail=f'File Excel gagal dibaca oleh parser. Kode laporan: {error_ref}.',
-        ) from exc
+        # Give admins a safe, compact diagnostic in the UI as well as the
+        # full traceback in Render logs. Strip local paths and bound the text.
+        diagnostic = ' '.join(str(exc).replace('\\\\', '/').split())
+        diagnostic = re.sub(r'/(?:opt|app|home|usr)/[^ ]+', '[path]', diagnostic)[:240]
+        detail = (
+            f'Excel parser: {type(exc).__name__}'
+            + (f' — {diagnostic}' if diagnostic else '')
+            + f' (kode laporan {error_ref}).'
+        )
+        raise HTTPException(status_code=422, detail=detail) from exc
 
     try:
         previous_active_count = db.query(Course).filter(Course.is_active.is_(True)).count()
