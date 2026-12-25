@@ -1382,7 +1382,7 @@ function App() {
   };
 
   const addProgramInterestOption = (program) => {
-    const label = String(newProgramInterestDraft[program] || '').trim().replace(/\\s+/g, ' ');
+    const label = String(newProgramInterestDraft[program] || '').trim().replace(/\s+/g, ' ');
     const currentOptions = programInterestOptionsDraft[program] || [];
 
     if (!label) {
@@ -1425,7 +1425,7 @@ function App() {
     const configuredOptions = Object.fromEntries(
       Object.keys(PROGRAM_INTERESTS).map((program) => [
         program,
-        (programInterestOptionsDraft[program] || []).map((option) => String(option).trim().replace(/\\s+/g, ' ')),
+        (programInterestOptionsDraft[program] || []).map((option) => String(option).trim().replace(/\s+/g, ' ')),
       ]),
     );
 
