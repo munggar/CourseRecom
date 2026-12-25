@@ -4542,9 +4542,16 @@ function App() {
           </section>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 18, flexWrap: 'wrap' }}>
             <label className="btn primary" htmlFor="import-courses" style={{ cursor: 'pointer' }}>
-              Impor Excel / CSV
+              Pilih File Data Mata Kuliah
             </label>
-            <input id="import-courses" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={importCourseData} style={{ display: 'none' }} />
+            <input
+              id="import-courses"
+              type="file"
+              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+              aria-label="Pilih file katalog mata kuliah Excel atau CSV"
+              onChange={importCourseData}
+              style={{ display: 'none' }}
+            />
             <button className="btn outline" type="button" onClick={trainModel}>Latih / evaluasi ulang model</button>
           </div>
           <p className="muted">Impor Excel mengganti seluruh katalog aktif. Kode berulang pada beberapa semester digabung sebagai satu mata kuliah dengan beberapa semester tersedia.</p>
