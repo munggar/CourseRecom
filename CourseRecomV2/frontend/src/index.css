@@ -119,7 +119,7 @@ html, body, #root {
 .filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .table-wrap { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .content, .card, section { min-width: 0; max-width: 100%; }
-.table { width: 100%; border-collapse: collapse; }
+.table { width: 100%; min-width: 760px; border-collapse: collapse; table-layout: auto; }
 .table th, .table td { padding: 11px 10px; text-align: left; border-bottom: 1px solid #d8e2e7; vertical-align: top; }
 .table th { color: #243d4d; background: #f1f6f7; font-weight: 700; }
 .table tbody tr:hover { background: #f7fafb; }
@@ -2053,6 +2053,7 @@ input[type="radio"] {
   width: 100%;
   min-width: 760px;
   border-collapse: collapse;
+  table-layout: auto;
   background: #fff;
 }
 
@@ -2063,7 +2064,7 @@ input[type="radio"] {
   text-align: left;
   vertical-align: top;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .table-scroll th {
@@ -2076,7 +2077,7 @@ input[type="radio"] {
 .table td {
   padding: 12px 11px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   word-break: normal;
 }
 

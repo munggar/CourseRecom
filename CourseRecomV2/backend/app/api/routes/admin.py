@@ -46,7 +46,7 @@ from app.services.capacity import (
     course_occupancy,
     lock_capacity_courses,
 )
-from app.services.recommendation import train_similarity_model
+from app.services.recommendation import course_is_available_for_selection, train_similarity_model
 from app.services.audit import write_audit
 from app.services.login_rate_limit import check_login_attempt, record_login_failure, record_sensitive_operation
 from app.services.scheduling import ALLOWED_DAYS, build_available_start_times, validate_class_schedule, validate_room_code
@@ -892,7 +892,8 @@ def admin_dashboard(
         if not parsed_semesters and 1 <= course.semester <= 8:
             offered_semesters.add(course.semester)
         for semester in offered_semesters:
-            semester_course_counts[semester] += 1
+            if course_is_available_for_selection(course, semester):
+                semester_course_counts[semester] += 1
 
     return {
         'students': [

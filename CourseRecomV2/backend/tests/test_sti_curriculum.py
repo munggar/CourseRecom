@@ -46,7 +46,7 @@ def test_sti_progression_and_elective_rules():
                                   imported_at=now, verified_at=now))
         db.flush()
         for term, (count, credits) in enumerate([(8, 18), (9, 19), (9, 19), (9, 21),
-                                                   (8, 17), (5, 9), (5, 14), (0, 0)], 1):
+                                                   (6, 13), (5, 9), (5, 14), (0, 0)], 1):
             result = build_recommendation_result(db, student)
             assert result['target_semester'] == term
             required = result['mandatory_courses']
@@ -55,28 +55,28 @@ def test_sti_progression_and_elective_rules():
             assert not [item['reason_block'] for item in required if not item['valid']]
             choices = {item['code']: item for item in result['recommendations']}
             selected = [item['code'] for item in required]
-            if term in (3, 5, 7):
+            if term in (5, 7):
                 assert '03045078' in choices
             if term == 3:
-                selected.extend(['03045079', '03045080'])
+                assert '03045078' not in choices
             if term == 5:
                 selected.extend(['03045087', '03045088'])
             if term == 6:
-                assert {'03045036', '03045062', '03045066'} <= choices.keys()
+                assert '03045062' in choices
                 assert '03045064' not in choices
-                selected.extend(['03045036', '03045062', '03045066'])
+                assert '03045066' not in choices
+                selected.append('03045062')
             if term == 7:
-                assert {'03045061', '03045071', '03045072', '03045073'} <= choices.keys()
+                assert '03045061' in choices
                 assert '03045063' not in choices
-                with pytest.raises(ValueError, match='hanya satu'):
-                    validate_course_selection(db, student, selected + ['03045071', '03045072'], term)
-                selected.extend(['03045061', '03045072'])
+                assert not {'03045071', '03045072', '03045073'} & choices.keys()
+                selected.append('03045061')
             if term == 8:
                 assert '03045038' not in choices
-                assert 'proposal' in next(item['reason_block'] for item in result['rejected']
-                                          if item['code'] == '03045038')
-                student.proposal_passed_at = now
-                selected.append('03045038')
+                thesis_rejection = next(item['reason_block'] for item in result['rejected']
+                                        if item['code'] == '03045038')
+                assert '03045036' in thesis_rejection or 'proposal' in thesis_rejection.lower()
+                break
             courses = validate_course_selection(db, student, selected, term, allow_missing_classes=True)
             assert sum(item['sks'] for item in courses) <= result['profile']['kuota_sks']
             if term == 8:

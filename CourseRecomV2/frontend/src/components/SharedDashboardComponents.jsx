@@ -67,7 +67,7 @@ export function SemesterCourseChart({ items = [] }) {
   return (
     <section className="admin-chart-card">
       <div className="admin-chart-heading">
-        <div><h3>Distribusi Mata Kuliah per Semester</h3><p className="muted">Jumlah mata kuliah aktif yang tersedia pada setiap semester</p></div>
+        <div><h3>Distribusi Mata Kuliah per Semester</h3><p className="muted">Semester 1–4: wajib. Semester 5–8: wajib, pengayaan, dan peminatan.</p></div>
       </div>
       {items.length ? (
         <div className="semester-chart" role="img" aria-label="Grafik jumlah mata kuliah semester satu sampai delapan">

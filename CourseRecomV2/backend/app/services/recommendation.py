@@ -30,6 +30,10 @@ def is_mandatory_course(course: Course | dict, semester: int | None = None) -> b
         description = str(course.description or '')
         course_semester = semester or course.semester
 
+    # Jenis MK pilihan tidak berubah menjadi wajib hanya karena kolom Keterangan
+    # berisi catatan semester atau kata "wajib".
+    if re.search(r'\b(?:pengayaan|peminatan|pilihan)\b', category, flags=re.IGNORECASE):
+        return False
     if re.fullmatch(r'\s*(?:mata kuliah )?wajib\s*', category, flags=re.IGNORECASE):
         return True
     category_semesters = [
@@ -55,8 +59,38 @@ def is_mandatory_course(course: Course | dict, semester: int | None = None) -> b
     )
 
 
-def is_enrichment_course(course: Course) -> bool:
-    return 'pengayaan' in _normalize_text(course.category or '')
+def is_enrichment_course(course: Course | dict) -> bool:
+    category = course.get('category') if isinstance(course, dict) else course.category
+    return 'pengayaan' in _normalize_text(category or '')
+
+
+def is_specialization_course(course: Course | dict) -> bool:
+    category = course.get('category') if isinstance(course, dict) else course.category
+    return _normalize_text(category or '').startswith('peminatan ')
+
+
+def course_is_available_for_selection(
+    course: Course | dict,
+    semester: int,
+    interests: str | None = None,
+) -> bool:
+    """Apply the STI semester/type rule to recommendations and analytics."""
+    category = course.get('category') if isinstance(course, dict) else course.category
+    normalized_category = _normalize_text(category or '')
+    optional_type = any(label in normalized_category for label in ('pengayaan', 'peminatan', 'pilihan'))
+
+    if semester in {1, 2, 3, 4}:
+        return not optional_type and is_mandatory_course(course, semester)
+    if semester not in {5, 6, 7, 8}:
+        return False
+
+    if is_enrichment_course(course):
+        return True
+    if is_specialization_course(course):
+        return interests is None or matches_selected_specialization(course, interests)
+    if any(label in normalized_category for label in ('praktik', 'magang', 'tugas akhir', 'skripsi')):
+        return True
+    return not optional_type and is_mandatory_course(course, semester)
 
 
 def matches_selected_specialization(course: Course, interests: str) -> bool:
@@ -808,14 +842,11 @@ def build_recommendation_result(db: Session, student: User) -> dict:
 
     for course in target_courses:
         mandatory = is_mandatory_course(course, target_semester)
-        eligible_by_type = (
-            is_enrichment_course(course)
-            or matches_selected_specialization(course, student.interests or '')
-            or _normalize_text(course.category) in {
-                'pilihan prodi', 'praktik magang', 'tugas akhir skripsi',
-            }
-        )
-        if not mandatory and not eligible_by_type:
+        if not course_is_available_for_selection(
+            course,
+            target_semester,
+            student.interests or '',
+        ):
             continue
         prereqs = [item.strip() for item in (course.prerequisite_codes or '').split(',') if item.strip()]
         missing_prereqs = [code for code in prereqs if code not in passed_codes]
