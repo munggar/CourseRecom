@@ -99,3 +99,37 @@ def test_headerless_faculty_workbook_imports_semester_blocks_and_excel_numeric_c
     assert innovation['code'] == '03045078'
     assert innovation['available_semesters'] == '5,6'
     assert innovation['description'] == 'Dapat diambil di semester 5/6'
+
+
+def test_xlsx_catalog_import_handles_missing_worksheet_dimension_metadata():
+    from zipfile import ZIP_DEFLATED, ZipFile
+    from xml.etree import ElementTree
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(['semester', 'kode_mk', 'nama_mk', 'kategori', 'sks', 'Mata Kuliah Prasyarat', 'Keterangan / Catatan'])
+    sheet.append(['Semester 1', '03045001', 'Algoritma Dasar', 'Komputasi', 3, 'Tidak Ada', 'Wajib Semester 1'])
+    sheet.append(['Semester 2', '03045002', 'Struktur Data', 'Komputasi', 2, 'Algoritma Dasar', 'Wajib Semester 2'])
+    original = BytesIO()
+    workbook.save(original)
+
+    # Excel files without the optional worksheet dimension tag are valid.
+    # ReadOnlyWorksheet.max_row becomes None for this file in openpyxl.
+    source = BytesIO(original.getvalue())
+    patched = BytesIO()
+    with ZipFile(source, 'r') as archive, ZipFile(patched, 'w', ZIP_DEFLATED) as output:
+        for item in archive.infolist():
+            payload = archive.read(item.filename)
+            if item.filename == 'xl/worksheets/sheet1.xml':
+                root = ElementTree.fromstring(payload)
+                dimension = root.find('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}dimension')
+                if dimension is not None:
+                    root.remove(dimension)
+                payload = ElementTree.tostring(root, encoding='utf-8', xml_declaration=True)
+            output.writestr(item, payload)
+
+    courses, replaces_catalog = parse_course_catalog(patched.getvalue(), 'catalog_without_dimension.xlsx')
+
+    assert replaces_catalog is True
+    assert [course['code'] for course in courses] == ['03045001', '03045002']
+    assert courses[1]['prerequisite_codes'] == '03045001'
