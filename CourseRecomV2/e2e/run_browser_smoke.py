@@ -58,6 +58,11 @@ def login(page, username: str, password: str = 'password123') -> None:
         ) from exc
 
 
+def confirm_app_dialog(page) -> None:
+    page.get_by_role('dialog', name='Konfirmasi tindakan').wait_for(state='visible', timeout=5000)
+    page.get_by_role('button', name='Ya, lanjutkan', exact=True).click()
+
+
 def check_navigation(page):
     menu = page.locator('.sidebar button:not(.logout-button)')
     labels = menu.all_inner_texts()
@@ -99,8 +104,8 @@ def check_semester_five(page, temp_path, nim, name, password):
     required = page.locator('.draft-course-item-mandatory')
     required.first.wait_for()
     core = {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016'}
-    core.update({'03045097', '03045104'})
-    assert core == {item.split()[0] for item in required.all_inner_texts()}
+    actual_core = {item.split()[0] for item in required.all_inner_texts()}
+    assert core == actual_core, f'Expected mandatory semester-five courses {core}, got {actual_core}'
     required.locator('select').first.wait_for()
     for select in required.locator('select').all():
         select.select_option(index=1)
@@ -113,7 +118,7 @@ def check_semester_five(page, temp_path, nim, name, password):
     plan = submitted.value.json()
     assert plan['semester'] == 5 and plan['status'] == 'pending'
     assert {item['code'] for item in plan['courses']} == core
-    assert sum(item['sks'] for item in plan['courses']) == 17
+    assert sum(item['sks'] for item in plan['courses']) == 13
     page.get_by_role('button', name='Keluar').click()
     login(page, 'pa001')
     check_navigation(page)
@@ -133,7 +138,7 @@ def check_semester_five(page, temp_path, nim, name, password):
     reader = PdfReader(BytesIO(official.value.body()))
     content = ' '.join(p.extract_text() for p in reader.pages)
     assert all(code in content for code in core), content
-    print('STI semesters 1-8, KHS 1-4, eight mandatory courses (17 SKS), PA review in WIB and official KRS PDF passed.')
+    print('STI semester visibility, KHS 1-4, six mandatory semester-five courses (13 SKS), PA review in WIB and official KRS PDF passed.')
 
 
 def run_browser_smoke() -> None:
@@ -279,8 +284,8 @@ def run_browser_smoke() -> None:
                     page.get_by_role('button', name='Impor & Akun Mahasiswa').click()
                     page.get_by_role('heading', name='Impor Data & Pembuatan Akun').wait_for(state='visible', timeout=15000)
                     page.locator('input[type="file"]').set_input_files(str(roster_file))
-                    page.once('dialog', lambda dialog: dialog.accept())
                     page.get_by_role('button', name='Validasi & buat akun', exact=True).click()
+                    confirm_app_dialog(page)
                     page.get_by_role('heading', name='Kredensial akun awal siap diunduh').wait_for(
                         state='visible',
                         timeout=20000,
@@ -309,8 +314,8 @@ def run_browser_smoke() -> None:
 
                     # Reimporting the same roster row must not create or rotate credentials.
                     page.locator('input[type="file"]').set_input_files(str(roster_file))
-                    page.once('dialog', lambda dialog: dialog.accept())
                     page.get_by_role('button', name='Validasi & buat akun', exact=True).click()
+                    confirm_app_dialog(page)
                     page.get_by_text('1 akun sudah tersedia', exact=False).wait_for(state='visible', timeout=15000)
 
                     # The shared initial password triggers an optional suggestion modal, not a forced change.
@@ -327,8 +332,8 @@ def run_browser_smoke() -> None:
                     page.get_by_role('heading', name='Data Mahasiswa').wait_for(state='visible', timeout=15000)
                     student_row = page.locator('tr').filter(has_text=student_nim)
                     student_row.get_by_role('button', name='Reset password').wait_for(state='visible', timeout=15000)
-                    page.once('dialog', lambda dialog: dialog.accept())
                     student_row.get_by_role('button', name='Reset password').click()
+                    confirm_app_dialog(page)
                     page.get_by_role('heading', name='Password sementara berhasil dibuat').wait_for(state='visible', timeout=15000)
                     temporary_password = page.locator('.notice code').inner_text()
                     assert temporary_password and temporary_password != initial_password
@@ -353,10 +358,13 @@ def run_browser_smoke() -> None:
                     terms = page.locator('.curriculum-semester')
                     terms.first.wait_for()
                     assert terms.count() == 8
-                    for i, code in enumerate(['03045018', '03045024', '03045078', '03045049',
+                    for i, code in enumerate(['03045018', '03045024', '03045015', '03045049',
                                               '03045078', '03045036', '03045078', '03045038']):
                         assert code in terms.nth(i).inner_text(), (i + 1, code)
-                    assert '8 mata kuliah wajib · 17 SKS wajib' in terms.nth(4).inner_text()
+                    assert '03045078' not in terms.nth(2).inner_text()
+                    assert '03045064' in terms.nth(5).inner_text()
+                    assert '03045062' not in terms.nth(5).inner_text()
+                    assert '6 mata kuliah wajib · 13 SKS wajib' in terms.nth(4).inner_text()
                     page.get_by_role('button', name='Upload KHS').click()
                     page.get_by_role('heading', name='Unggah KHS Lengkap').wait_for(
                         state='visible',

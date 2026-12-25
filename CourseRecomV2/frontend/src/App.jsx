@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { ToastItem, AnimatedDonut, SemesterCourseChart, GuideStep } from './components/SharedDashboardComponents';
 import { GUIDE_SECTIONS } from './data/guideSections';
 import { formatWibDateTime } from './utils/formatDateTime';
-import { GRADE_POINTS, isMandatoryCourse, khsGpa } from './utils/academic';
+import { GRADE_POINTS, courseIsAvailableForSelection, isMandatoryCourse, khsGpa } from './utils/academic';
 import {
   INTEREST_OPTIONS,
   PROGRAM_INTERESTS,
@@ -2320,7 +2320,11 @@ function App() {
           .split(',')
           .map((value) => Number(value.trim()))
           .includes(semester)
-    ));
+      ) && courseIsAvailableForSelection(
+        course,
+        semester,
+        profile?.interests ?? user?.interests ?? '',
+      ));
     const mandatory = courses.filter((course) => isMandatoryCourse(course, semester));
     return { semester, courses, mandatory };
   });
