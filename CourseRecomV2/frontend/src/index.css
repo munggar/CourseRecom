@@ -2847,6 +2847,44 @@ footer {
   background: rgb(11 25 34 / 68%);
   backdrop-filter: blur(3px);
 }
+.app-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2300;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgb(11 25 34 / 68%);
+  backdrop-filter: blur(3px);
+}
+.app-dialog-modal {
+  width: min(560px, 100%);
+  padding: 28px;
+  color: #173042;
+  background: #fff;
+  border: 1px solid #d5e0e5;
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 26%);
+}
+.app-dialog-modal h2 { margin: 8px 0 10px; line-height: 1.2; }
+.app-dialog-modal p { margin: 0; color: #526675; line-height: 1.65; white-space: pre-wrap; }
+.app-dialog-input {
+  width: 100%;
+  margin-top: 16px;
+  padding: 13px 14px;
+  border: 1px solid #aebfc9;
+  border-radius: 10px;
+  color: #173042;
+  background: #fff;
+  font: inherit;
+}
+.app-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
 .password-suggestion-modal {
   width: min(500px, 100%);
   padding: 28px;
@@ -2876,6 +2914,9 @@ footer {
   margin-top: 24px;
 }
 @media (max-width: 560px) {
+  .app-dialog-modal { padding: 22px; }
+  .app-dialog-actions { flex-direction: column-reverse; }
+  .app-dialog-actions .btn { width: 100%; }
   .password-suggestion-modal { padding: 22px; }
   .password-suggestion-actions { flex-direction: column-reverse; }
   .password-suggestion-actions .btn { width: 100%; }
@@ -3251,12 +3292,14 @@ textarea:focus {
 }
 
 .krs-preview-overlay,
-.password-suggestion-overlay {
+.password-suggestion-overlay,
+.app-dialog-overlay {
   animation: cr-overlay-enter 200ms ease-out both;
 }
 
 .krs-preview-modal,
-.password-suggestion-modal {
+.password-suggestion-modal,
+.app-dialog-modal {
   transform-origin: center;
   animation: cr-modal-enter 340ms cubic-bezier(.18, .78, .25, 1) both;
 }
@@ -3322,7 +3365,9 @@ textarea:focus {
   .krs-preview-overlay,
   .krs-preview-modal,
   .password-suggestion-overlay,
-  .password-suggestion-modal {
+  .password-suggestion-modal,
+  .app-dialog-overlay,
+  .app-dialog-modal {
     animation: none !important;
     transform: none !important;
   }
