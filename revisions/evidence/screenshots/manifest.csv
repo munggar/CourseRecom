@@ -1,0 +1,19 @@
+﻿id,title,file,captured_at,environment,commit,role,result
+01,Login,01_login.png,2026-12-27T15:35:35+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,public,Captured from the running application
+17,Dashboard Admin,17_dashboard_admin.png,2026-12-27T15:35:37+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,admin,Captured from the running application
+18,Kelas dan Jadwal Admin,18_kelas_dan_jadwal_admin.png,2026-12-27T15:35:40+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,admin,Captured from the running application
+02,Dashboard Mahasiswa,02_dashboard_mahasiswa.png,2026-12-27T15:35:46+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+03,Profil Mahasiswa,03_profil_mahasiswa.png,2026-12-27T15:35:46+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+04,Peminatan Mahasiswa,04_peminatan_mahasiswa.png,2026-12-27T15:35:47+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+08,Katalog Kurikulum,08_katalog_kurikulum.png,2026-12-27T15:35:58+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+05,Upload KHS,05_upload_khs.png,2026-12-27T15:35:58+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+06,Pratinjau KHS,06_pratinjau_khs.png,2026-12-27T15:35:59+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+07,KHS terkonfirmasi,07_khs_terkonfirmasi.png,2026-12-27T15:36:00+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+09,Rekomendasi mata kuliah,09_rekomendasi_mata_kuliah.png,2026-12-27T15:36:02+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+10,Alasan dan validasi rekomendasi,10_alasan_dan_validasi_rekomendasi.png,2026-12-27T15:36:03+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+11,Pemilihan kelas paralel,11_pemilihan_kelas_paralel.png,2026-12-27T15:36:05+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+12,Draf KRS tersimpan,12_draf_krs_tersimpan.png,2026-12-27T15:36:05+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+13,Pengajuan KRS,13_pengajuan_krs.png,2026-12-27T15:36:08+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application
+14,Dashboard Dosen PA,14_dashboard_dosen_pa.png,2026-12-27T15:36:10+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,dosen,Captured from the running application
+15,Persetujuan KRS oleh Dosen PA,15_persetujuan_krs_oleh_dosen_pa.png,2026-12-27T15:36:13+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,dosen,Captured from the running application
+16,KPRS setelah persetujuan KRS,16_kprs_setelah_persetujuan_krs.png,2026-12-27T15:36:16+07:00,Local isolated SQLite E2E with synthetic test users,working tree based on origin/main 87be8e7,mahasiswa,Captured from the running application

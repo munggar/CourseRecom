@@ -22,13 +22,22 @@ PASSING_GRADES = settings.get_passing_grades()
 
 def is_mandatory_course(course: Course | dict, semester: int | None = None) -> bool:
     if isinstance(course, dict):
+        code = str(course.get('code') or course.get('course_code') or '').strip()
         category = str(course.get('category') or '')
         description = str(course.get('description') or '')
         course_semester = semester or course.get('semester')
     else:
+        code = str(getattr(course, 'code', '') or getattr(course, 'course_code', '') or '').strip()
         category = str(course.category or '')
         description = str(course.description or '')
         course_semester = semester or course.semester
+
+    if (
+        settings.sti_semester_five_japanese_mandatory
+        and int(course_semester or 0) == 5
+        and code in {'03045097', '03045104'}
+    ):
+        return True
 
     # Jenis MK pilihan tidak berubah menjadi wajib hanya karena kolom Keterangan
     # berisi catatan semester atau kata "wajib".

@@ -24,7 +24,7 @@ export const GUIDE_SECTIONS = [
       'Pada pengaturan bawaan, nilai D termasuk lulus. E dan F wajib diulang. SKS lulus dihitung satu kali per mata kuliah yang pernah lulus.',
       'Buka Kurikulum untuk melihat daftar mata kuliah, SKS, semester yang ditawarkan, kategori, prasyarat, keterangan, dan jadwal umum.',
       'Mahasiswa baru STI angkatan aktif yang sudah diverifikasi Admin dan belum memiliki riwayat nilai bisa memilih Susun KRS semester 1 di Dashboard tanpa mengunggah KHS.',
-      'Di semester 5 STI ada 8 mata kuliah wajib dengan total 17 SKS. Pengayaan yang ditandai 3/5/7 dapat dipilih pada ketiga semester itu. Pilih satu mata kuliah dari kelompok Pilihan Prodi yang bertanda pilih salah satu.',
+      'Semester 1–4 hanya menampilkan mata kuliah wajib. Pada semester 5–8, mata kuliah Pengayaan dan Peminatan dapat menjadi pilihan jika semester tersebut tercantum di katalog. Peminatan mengikuti pilihan Anda. Dua mata kuliah Bahasa Jepang bertipe Pengayaan tetapi kolom Keterangan Excel Admin menulis Wajib Semester 5; jumlah wajib aktif mengikuti konfigurasi Prodi dan keputusan tertulis masih diperlukan.',
       'Praktik Kerja mensyaratkan lebih dari 100 SKS lulus. Untuk Skripsi, periksa syarat akademik di Kurikulum dan pastikan Admin sudah memverifikasi kelulusan ujian proposal.',
       'Pada Upload KHS, unggah satu PDF lengkap atau maksimal 10 foto halaman KHS (JPG, PNG, WEBP, TIFF, atau BMP; total maksimal 20 MB).',
       'Periksa identitas, mata kuliah, SKS, grade dan nilai angka. Isi IPS setiap semester. IPK mengikuti rata-rata IPS. Jika ada pengulangan, sistem menghitung IPK dari nilai terakhir tiap mata kuliah dengan bobot SKS.',

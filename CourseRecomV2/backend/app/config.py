@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     recommendation_weights: str = '{"similar_students":0.30,"academic_history":0.25,"interest":0.20,"curriculum":0.15,"course_pattern":0.10}'
     passing_grades: str = 'A,A-,B+,B,B-,C+,C,C-,D'
     total_curriculum_sks: int = 144
+    sti_semester_five_japanese_mandatory: bool = False
 
     model_config = SettingsConfigDict(env_file='.env', env_file_encoding='utf-8', extra='ignore')
 
