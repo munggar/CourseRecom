@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import os
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -76,7 +77,7 @@ def check_navigation(page):
         assert page.locator('main').inner_text().strip(), label
 
 
-def check_semester_five(page, temp_path, nim, name, password):
+def check_semester_five(page, temp_path, nim, name, password, capture=None):
     # Exercise actual PDF extraction, including numeric codes with no row number.
     khs = temp_path / 'semester-1-4.pdf'
     pdf = canvas.Canvas(str(khs))
@@ -95,22 +96,33 @@ def check_semester_five(page, temp_path, nim, name, password):
     page.get_by_role('button', name='Baca dan Pratinjau KHS').click()
     page.get_by_label('IPS wajib semester 4').wait_for()
     assert page.locator('[aria-label^="IPS wajib semester"]').count() == 4
+    if capture:
+        capture('06', 'Pratinjau KHS', 'mahasiswa')
     with page.expect_response(lambda r: '/mahasiswa/kelas?semester=5' in r.url) as classes:
         with page.expect_response('**/khs/*/confirm') as confirmed:
             page.get_by_role('button', name='konfirmasi & simpan').click()
         assert confirmed.value.ok, confirmed.value.text()
     assert classes.value.ok, classes.value.text()
+    if capture:
+        capture('07', 'KHS terkonfirmasi', 'mahasiswa')
     page.get_by_role('button', name='Rekomendasi MK', exact=True).click()
     required = page.locator('.draft-course-item-mandatory')
     required.first.wait_for()
     core = {'03045008', '03045050', '03045051', '03045052', '03045053', '03045016'}
     actual_core = {item.split()[0] for item in required.all_inner_texts()}
     assert core == actual_core, f'Expected mandatory semester-five courses {core}, got {actual_core}'
+    if capture:
+        capture('09', 'Rekomendasi mata kuliah', 'mahasiswa')
+        capture('10', 'Alasan dan validasi rekomendasi', 'mahasiswa')
     required.locator('select').first.wait_for()
     for select in required.locator('select').all():
         select.select_option(index=1)
     assert all(s.input_value() for s in required.locator('select').all())
+    if capture:
+        capture('11', 'Pemilihan kelas paralel', 'mahasiswa')
     page.get_by_text('Draft tersimpan', exact=True).wait_for()
+    if capture:
+        capture('12', 'Draf KRS tersimpan', 'mahasiswa')
     with page.expect_response(lambda r: r.request.method == 'POST' and
                               r.url.endswith(('/rencana-studi', '/submit'))) as submitted:
         page.get_by_role('button', name='Ajukan ke Dosen PA').click()
@@ -119,8 +131,12 @@ def check_semester_five(page, temp_path, nim, name, password):
     assert plan['semester'] == 5 and plan['status'] == 'pending'
     assert {item['code'] for item in plan['courses']} == core
     assert sum(item['sks'] for item in plan['courses']) == 13
+    if capture:
+        capture('13', 'Pengajuan KRS', 'mahasiswa')
     page.get_by_role('button', name='Keluar').click()
     login(page, 'pa001')
+    if capture:
+        capture('14', 'Dashboard Dosen PA', 'dosen')
     check_navigation(page)
     page.get_by_role('button', name='Bimbingan Mahasiswa', exact=True).click()
     review = page.locator('.history-document').filter(has_text=nim)
@@ -130,8 +146,13 @@ def check_semester_five(page, temp_path, nim, name, password):
     with page.expect_response('**/dosen/rencana-studi/*') as approved:
         review.get_by_role('button', name='Setujui rencana studi').click()
     assert approved.value.ok, approved.value.text()
+    if capture:
+        capture('15', 'Persetujuan KRS oleh Dosen PA', 'dosen')
     page.get_by_role('button', name='Keluar').click()
     login(page, nim, password)
+    if capture:
+        page.locator('section.study-plan-summary').wait_for(state='visible', timeout=15000)
+        capture('16', 'KPRS setelah persetujuan KRS', 'mahasiswa')
     with page.expect_response(lambda r: '/pdf-resmi?inline=true' in r.url) as official:
         page.get_by_role('button', name='Preview KRS').click()
     assert official.value.ok, official.value.text()
@@ -142,6 +163,11 @@ def check_semester_five(page, temp_path, nim, name, password):
 
 
 def run_browser_smoke() -> None:
+    evidence_dir = Path(os.environ['E2E_EVIDENCE_DIR']) if os.getenv('E2E_EVIDENCE_DIR') else None
+    evidence_rows = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+
     with tempfile.TemporaryDirectory(prefix='courserecom-e2e-') as temp_dir:
         temp_path = Path(temp_dir)
         database_path = temp_path / 'courserecom-e2e.sqlite3'
@@ -199,6 +225,22 @@ def run_browser_smoke() -> None:
                     page_errors: list[str] = []
                     page.on('pageerror', lambda error: page_errors.append(str(error)))
 
+                    def capture(number: str, title: str, role: str) -> None:
+                        if not evidence_dir:
+                            return
+                        filename = f'{number}_{title.lower().replace(" ", "_")}.png'
+                        page.screenshot(path=str(evidence_dir / filename), full_page=True)
+                        evidence_rows.append({
+                            'id': number,
+                            'title': title,
+                            'file': filename,
+                            'captured_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+                            'environment': 'Local isolated SQLite E2E with synthetic test users',
+                            'commit': os.getenv('E2E_COMMIT', 'not supplied'),
+                            'role': role,
+                            'result': 'Captured from the running application',
+                        })
+
                     # Admin journey: cookie login -> skeleton data load -> class schedule -> Excel import template.
                     page.goto(FRONTEND_URL, wait_until='domcontentloaded')
                     if mode == 'preview':
@@ -217,6 +259,7 @@ def run_browser_smoke() -> None:
                         assert page.get_by_label('Password', exact=True).get_attribute('type') == 'text'
                         page.get_by_role('button', name='Sembunyikan password').click()
                         assert page.get_by_label('Password', exact=True).get_attribute('type') == 'password'
+                    capture('01', 'Login', 'public')
 
                     def delay_initial_admin_dashboard(route):
                         time.sleep(0.8)
@@ -229,9 +272,13 @@ def run_browser_smoke() -> None:
                     assert page.locator('.global-loading-overlay').count() == 0, (
                         'The application must not display a blocking full-screen loading overlay.'
                     )
+                    page.locator('.network-activity').wait_for(state='visible', timeout=5000)
+                    page.locator('.network-activity-track > span').wait_for(state='visible')
                     page.locator('.page-skeleton').wait_for(state='hidden', timeout=20000)
+                    page.locator('.network-activity').wait_for(state='hidden', timeout=20000)
                     page.unroute('**/api/admin/dashboard')
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Admin Prodi'
+                    capture('17', 'Dashboard Admin', 'admin')
                     assert page.locator('footer').inner_text().endswith('Kelompok 2')
                     assert page.locator('.global-loading-overlay').count() == 0
                     page_transition = page.locator('.page-transition')
@@ -263,6 +310,7 @@ def run_browser_smoke() -> None:
                         state='visible',
                         timeout=15000,
                     )
+                    capture('18', 'Kelas dan Jadwal Admin', 'admin')
                     with page.expect_download(timeout=20000) as download_info:
                         page.get_by_role('button', name='Unduh template Excel').click()
                     download = download_info.value
@@ -326,6 +374,13 @@ def run_browser_smoke() -> None:
                     page.get_by_role('button', name='Nanti').click()
                     assert page.get_by_role('dialog', name='Amankan akun Anda').count() == 0
                     assert page.locator('.topbar-label').inner_text() == 'Dashboard Mahasiswa'
+                    capture('02', 'Dashboard Mahasiswa', 'mahasiswa')
+                    page.get_by_role('button', name='Edit Profil', exact=True).click()
+                    page.locator('main .page-skeleton').wait_for(state='hidden', timeout=15000)
+                    capture('03', 'Profil Mahasiswa', 'mahasiswa')
+                    page.get_by_role('button', name='Minat & Profil', exact=True).click()
+                    page.locator('main .page-skeleton').wait_for(state='hidden', timeout=15000)
+                    capture('04', 'Peminatan Mahasiswa', 'mahasiswa')
                     page.get_by_role('button', name='Keluar').click()
                     page.get_by_text('Rencanakan Studi Lebih Cerdas').wait_for(state='visible', timeout=15000)
                     login(page, 'admin')
@@ -357,6 +412,7 @@ def run_browser_smoke() -> None:
                     page.get_by_role('button', name='Kurikulum', exact=True).click()
                     terms = page.locator('.curriculum-semester')
                     terms.first.wait_for()
+                    capture('08', 'Katalog Kurikulum', 'mahasiswa')
                     assert terms.count() == 8
                     for i, code in enumerate(['03045018', '03045024', '03045015', '03045049',
                                               '03045078', '03045036', '03045078', '03045038']):
@@ -370,8 +426,9 @@ def run_browser_smoke() -> None:
                         state='visible',
                         timeout=15000,
                     )
+                    capture('05', 'Upload KHS', 'mahasiswa')
                     assert page.locator('input[type="file"]').count() >= 1
-                    check_semester_five(page, temp_path, student_nim, student_name, student_new_password)
+                    check_semester_five(page, temp_path, student_nim, student_name, student_new_password, capture)
                     page.get_by_role('button', name='Tutup', exact=True).click()
 
                     page.get_by_role('button', name='Keluar').click()
@@ -386,6 +443,13 @@ def run_browser_smoke() -> None:
                     assert int(response.headers['retry-after']) > 0
                     assert page.evaluate("localStorage.getItem('courseRecomToken')") is None
                     assert not page_errors, f'Browser JavaScript errors: {page_errors}'
+
+                    if evidence_rows:
+                        with (evidence_dir / 'manifest.csv').open('w', encoding='utf-8-sig', newline='') as manifest:
+                            writer = csv.DictWriter(manifest, fieldnames=list(evidence_rows[0]))
+                            writer.writeheader()
+                            writer.writerows(evidence_rows)
+                        assert len(evidence_rows) == 18, f'Expected 18 real screenshots, captured {len(evidence_rows)}.'
 
                     browser.close()
             finally:

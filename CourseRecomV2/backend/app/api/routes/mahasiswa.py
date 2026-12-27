@@ -197,11 +197,15 @@ async def preview_khs(
         student_id=current_user.id,
         filename=filename[:255],
         sha256=hashlib.sha256(
-            b''.join(len(content).to_bytes(8, 'big') + content for content in contents)
+            contents[0] if is_pdf else b''.join(
+                len(content).to_bytes(8, 'big') + content for content in contents
+            )
         ).hexdigest(),
         status='pending',
         parsed_data=json.dumps(parsed, ensure_ascii=False),
-        content=b''.join(len(content).to_bytes(8, 'big') + content for content in contents),
+        content=(contents[0] if is_pdf else b''.join(
+            len(content).to_bytes(8, 'big') + content for content in contents
+        )),
         updated_at=utc_now_naive(),
         created_at=utc_now_naive(),
     )
@@ -251,9 +255,20 @@ def download_khs_file(
     document = db.query(KhsDocument).filter(KhsDocument.id == document_id, KhsDocument.student_id == current_user.id).first()
     if not document or not document.content:
         raise HTTPException(status_code=404, detail='File KHS tidak tersedia.')
+    content = document.content
+    media_type = 'application/octet-stream'
+    if document.filename.casefold().endswith('.pdf'):
+        # Older uploads stored each file behind an eight-byte length prefix.
+        # Preserve compatibility while returning the original PDF byte-for-byte.
+        if len(content) >= 13:
+            declared_length = int.from_bytes(content[:8], 'big')
+            legacy_pdf = content[8:]
+            if declared_length == len(legacy_pdf) and legacy_pdf.startswith(b'%PDF-'):
+                content = legacy_pdf
+        media_type = 'application/pdf'
     return Response(
-        content=document.content,
-        media_type='application/octet-stream',
+        content=content,
+        media_type=media_type,
         headers={'Content-Disposition': f'attachment; filename="{document.filename}"'},
     )
 

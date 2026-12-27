@@ -22,8 +22,8 @@ export function khsGpa(courses, ipsAverage) {
 }
 
 export function isMandatoryCourse(course, semester = course.semester) {
-  if (/\b(?:pengayaan|peminatan|pilihan)\b/i.test(String(course.category || ''))) return false;
   if (typeof course.mandatory === 'boolean') return course.mandatory;
+  if (/\b(?:pengayaan|peminatan|pilihan)\b/i.test(String(course.category || ''))) return false;
   for (const label of [course.category, course.description]) {
     if (!label) continue;
     if (/^\s*(?:mata kuliah )?wajib\s*$/i.test(label)) return true;

@@ -1,10 +1,86 @@
+import hashlib
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
 from app.database import SessionLocal, ensure_schema
-from app.deps import get_password_hash
+from app.deps import create_access_token, get_password_hash
 from app.main import app
 from app.models import AuditLog, Course, KhsDocument, StudentRecord, StudyPlan, User
 from app.services.recommendation import _interest_matches, _similarity
+from app.services.time_utils import utc_now_naive
+
+
+def test_uploaded_khs_pdfs_download_byte_identically(monkeypatch):
+    ensure_schema()
+    nim = 'PDF' + uuid4().hex[:9].upper()
+    pdf_documents = [
+        b'%PDF-1.4\nsynthetic one\n%%EOF\n',
+        b'%PDF-1.7\nsynthetic two with more bytes\n%%EOF\n',
+        b'%PDF-2.0\nsynthetic three\n%%EOF\n',
+    ]
+    db = SessionLocal()
+    student = User(nim=nim, full_name='Uji PDF Sintetis', password_hash='unused', role='mahasiswa')
+    db.add(student)
+    db.commit()
+    student_id = student.id
+    db.close()
+
+    monkeypatch.setattr(
+        'app.api.routes.mahasiswa.parse_khs_pdf',
+        lambda _content: {
+            'metadata': {'nim': nim, 'full_name': 'Uji PDF Sintetis', 'program_study': 'STI',
+                         'current_semester': 1, 'ipk': 3.5},
+            'semesters': [], 'warnings': [], 'source_type': 'pdf',
+        },
+    )
+    try:
+        with TestClient(app) as client:
+            headers = {'Authorization': 'Bearer ' + create_access_token(nim, 'mahasiswa')}
+            for index, source_bytes in enumerate(pdf_documents, start=1):
+                upload = client.post(
+                    '/api/mahasiswa/khs/preview',
+                    headers=headers,
+                    files={'file': (f'sintetis-{index}.pdf', source_bytes, 'application/pdf')},
+                )
+                assert upload.status_code == 200, upload.text
+                document_id = upload.json()['id']
+                stored = SessionLocal()
+                document = stored.query(KhsDocument).filter_by(id=document_id).one()
+                assert document.content == source_bytes
+                assert document.sha256 == hashlib.sha256(source_bytes).hexdigest()
+                stored.close()
+
+                downloaded = client.get(f'/api/mahasiswa/khs/{document_id}/file', headers=headers)
+                assert downloaded.status_code == 200
+                assert downloaded.headers['content-type'].startswith('application/pdf')
+                assert downloaded.headers['content-disposition'].startswith('attachment;')
+                assert len(downloaded.content) == len(source_bytes)
+                assert downloaded.content == source_bytes
+                assert hashlib.sha256(downloaded.content).hexdigest() == hashlib.sha256(source_bytes).hexdigest()
+
+            # Historical single-PDF records used an eight-byte length prefix.
+            legacy_bytes = b'%PDF-1.4\nlegacy synthetic\n%%EOF\n'
+            legacy = KhsDocument(
+                student_id=student_id, filename='legacy.pdf', sha256='0' * 64, status='pending',
+                parsed_data='{}', content=len(legacy_bytes).to_bytes(8, 'big') + legacy_bytes,
+                created_at=utc_now_naive(),
+            )
+            db = SessionLocal()
+            db.add(legacy)
+            db.commit()
+            legacy_id = legacy.id
+            db.close()
+            legacy_download = client.get(f'/api/mahasiswa/khs/{legacy_id}/file', headers=headers)
+            assert legacy_download.status_code == 200
+            assert legacy_download.content == legacy_bytes
+    finally:
+        db = SessionLocal()
+        db.query(KhsDocument).filter(KhsDocument.student_id == student_id).delete()
+        db.query(AuditLog).filter(AuditLog.actor_id == student_id).delete(synchronize_session=False)
+        db.query(User).filter(User.id == student_id).delete()
+        db.commit()
+        db.close()
 
 
 def test_two_student_interests_match_course_catalog_specializations():

@@ -24,7 +24,8 @@ test('KPRS locks only the semester named in a mandatory label', () => {
 
 test('optional course type overrides a contradictory mandatory note', () => {
   assert.equal(isMandatoryCourse({ category: 'Matkul Pengayaan / Bahasa', description: 'Wajib Semester 5' }, 5), false);
-  assert.equal(isMandatoryCourse({ category: 'Matkul Pengayaan / Bahasa', mandatory: true }, 5), false);
+  assert.equal(isMandatoryCourse({ category: 'Matkul Pengayaan / Bahasa', mandatory: true }, 5), true);
+  assert.equal(isMandatoryCourse({ category: 'Matkul Pengayaan / Bahasa', mandatory: false }, 5), false);
   assert.equal(isMandatoryCourse({ category: 'Peminatan Kecerdasan Bisnis', description: 'Wajib Semester 6' }, 6), false);
   assert.equal(isMandatoryCourse({ category: 'Pilihan Prodi', description: 'Wajib Semester 7' }, 7), false);
 });

@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.database import SessionLocal
 from app.deps import create_access_token
 from app.main import app
@@ -11,7 +12,7 @@ from app.models import AuditLog, Course, KhsDocument, StudentRecord, StudentRost
 from app.services.academic import validate_course_selection
 from app.services.course_catalog import STI_PROGRAM
 from app.services.recommendation import (
-    _additional_prerequisite_blocks, build_recommendation_result, course_scope,
+    _additional_prerequisite_blocks, build_recommendation_result, course_scope, is_mandatory_course,
 )
 from app.services.time_utils import WIB, utc_now, utc_now_naive
 
@@ -114,6 +115,67 @@ def test_sti_internship_and_thesis_boundaries():
         student.ipk = 2.75
         student.proposal_passed_at = None
         assert any('proposal' in block.lower() for block in _additional_prerequisite_blocks(thesis, student, [pk_record, *grades], 108))
+
+
+def test_sti_eligible_student_can_reach_six_credit_thesis_selection():
+    with SessionLocal() as db:
+        now = utc_now_naive()
+        nim = 'TH' + uuid4().hex[:10].upper()
+        student = User(
+            nim=nim, full_name='Uji Skripsi Layak', semester=7, program_study=STI_PROGRAM,
+            ipk=2.75, proposal_passed_at=now, password_hash='unused',
+        )
+        db.add(student)
+        db.flush()
+        completed_courses = db.query(Course).filter(
+            Course.program_study == STI_PROGRAM,
+            Course.is_active.is_(True),
+            Course.semester <= 7,
+        ).all()
+        mandatory_courses = [course for course in completed_courses if is_mandatory_course(course, course.semester)]
+        assert sum(course.sks for course in mandatory_courses) >= 108
+        pk = db.query(Course).filter_by(code='03045036').one()
+        db.add_all(
+            StudentRecord(
+                student_id=student.id, course_code=course.code, course_name=course.name,
+                semester=course.semester, sks=course.sks, grade='A', is_passed=True,
+            )
+            for course in mandatory_courses
+        )
+        if pk.code not in {course.code for course in mandatory_courses}:
+            db.add(StudentRecord(
+                student_id=student.id, course_code=pk.code, course_name=pk.name,
+                semester=7, sks=pk.sks, grade='A', is_passed=True,
+            ))
+        db.add(KhsDocument(
+            student_id=student.id, filename='khs-sintetis.pdf', sha256='a' * 64,
+            status='confirmed', created_at=now,
+            parsed_data=json.dumps({'metadata': {'current_semester': 7, 'ipk': 2.75}}),
+        ))
+        db.flush()
+
+        result = build_recommendation_result(db, student)
+        thesis = next((item for item in result['recommendations'] if item['code'] == '03045038'), None)
+        assert thesis is not None, next(item for item in result['rejected'] if item['code'] == '03045038')['reason_block']
+        assert result['target_semester'] == 8
+        assert thesis['valid'] is True
+        assert thesis['sks'] == 6
+        selected = validate_course_selection(db, student, ['03045038'], 8, allow_missing_classes=True)
+        assert len(selected) == 1
+        assert selected[0]['code'] == '03045038'
+        assert selected[0]['sks'] == 6
+
+
+def test_japanese_enrichment_mandatory_status_waits_for_program_policy(monkeypatch):
+    japanese = {
+        'code': '03045097', 'semester': 5,
+        'category': 'Pengayaan / Bahasa', 'description': 'Wajib Semester 5',
+    }
+    monkeypatch.setattr(settings, 'sti_semester_five_japanese_mandatory', False)
+    assert not is_mandatory_course(japanese, 5)
+    monkeypatch.setattr(settings, 'sti_semester_five_japanese_mandatory', True)
+    assert is_mandatory_course(japanese, 5)
+    assert not is_mandatory_course(japanese, 6)
 
 
 def test_proposal_verification_requires_admin_and_records_changes():

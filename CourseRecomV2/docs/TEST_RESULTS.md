@@ -99,6 +99,15 @@ python e2e/run_browser_smoke.py
 
 Pengujian browser pertama menggunakan katalog hasil migrasi. Pengujian kedua memerlukan berkas Excel Admin di folder induk. Kedua pengujian memulai server sementara di port 8000 dan 5173.
 
+## Revisi final lokal 27 Desember 2026
+
+- Backend `python -m pytest -q`: **152 passed**, 24 warnings (DeprecationWarning dan SQLAlchemy SAWarning), 0 failed.
+- Frontend `npm test -- --run`: **8 passed**.
+- Frontend lint: **0 errors**, 5 React warnings. Build Vite production: **passed**.
+- Playwright browser smoke: **passed** pada SQLite lokal terisolasi dan data sintetis. Alur mencakup KHS sampai KRS disetujui PA dan PDF resmi; lihat `revisions/E2E_AUTOMATED_REPORT.md` untuk batas cakupan.
+- Screenshot: 18 gambar dari aplikasi berjalan beserta manifest tersimpan pada `revisions/evidence/screenshots/`.
+- UAT manusia, PostgreSQL production, backup/restore, dan seluruh alur KPRS tidak dinyatakan lulus oleh hasil otomatis ini.
+
 ## Arsip hasil 7 Desember 2026
 
 Catatan berikut berlaku untuk cabang lama yang masih menyediakan pendaftaran mandiri. Ikuti [panduan akun aktif](ONBOARDING_FLOW.md) untuk versi sekarang.
