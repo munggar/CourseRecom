@@ -101,7 +101,7 @@ Pengujian browser pertama menggunakan katalog hasil migrasi. Pengujian kedua mem
 
 ## Revisi final lokal 27 Desember 2026
 
-- Backend `python -m pytest -q`: **152 passed**, 24 warnings (DeprecationWarning dan SQLAlchemy SAWarning), 0 failed.
+- Backend `python -m pytest -q` setelah rebase ke `origin/main` `87be8e7`: **154 passed**, 24 warnings (DeprecationWarning dan SQLAlchemy SAWarning), 0 failed.
 - Frontend `npm test -- --run`: **8 passed**.
 - Frontend lint: **0 errors**, 5 React warnings. Build Vite production: **passed**.
 - Playwright browser smoke: **passed** pada SQLite lokal terisolasi dan data sintetis. Alur mencakup KHS sampai KRS disetujui PA dan PDF resmi; lihat `revisions/E2E_AUTOMATED_REPORT.md` untuk batas cakupan.

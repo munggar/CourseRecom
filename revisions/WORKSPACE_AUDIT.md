@@ -1,11 +1,11 @@
 # Audit workspace revisi final CourseRecom
 
 Tanggal audit: 27 Desember 2026 15:18 WIB
-Basis Git: `main` pada `4334efb` (`Enforce thesis eligibility and show network loading (#49)`).
+Basis Git saat audit dimulai: `main` pada `4334efb` (`Enforce thesis eligibility and show network loading (#49)`). Branch revisi kemudian di-rebase pada `origin/main` `87be8e7` sebelum verifikasi akhir.
 
 ## Ringkasan inventaris
 
-Repository memuat aplikasi FastAPI dan React, migrasi Alembic, data katalog STI, tes backend/frontend, Playwright smoke test, konfigurasi Docker/Render, dokumentasi proyek, paket pengumpulan, serta bahan scoping review. Aplikasi saat ini memiliki 152 tes backend setelah penambahan tiga regresi dalam revisi ini, 8 tes frontend, dan satu alur Playwright terotomasi yang berjalan pada SQLite terisolasi.
+Repository memuat aplikasi FastAPI dan React, migrasi Alembic, data katalog STI, tes backend/frontend, Playwright smoke test, konfigurasi Docker/Render, dokumentasi proyek, paket pengumpulan, serta bahan scoping review. Setelah branch diperbarui dengan `origin/main`, suite akhir memiliki 154 tes backend, 8 tes frontend, dan satu alur Playwright terotomasi yang berjalan pada SQLite terisolasi.
 
 Workspace juga memuat perubahan lokal dan berkas yang tidak dilacak sebelum audit ini: beberapa README paket pengumpulan, workbook admin, dokumen tugas, rangka presentasi, serta folder `research_scoping_review`. Berkas tersebut tidak dihapus atau dimasukkan ke commit tanpa pemeriksaan terpisah.
 

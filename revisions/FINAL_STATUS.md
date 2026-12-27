@@ -1,13 +1,13 @@
 # Status penutupan revisi final CourseRecom
 
-Tanggal: 27 Desember 2026. Basis awal: `4334efb`.
+Tanggal: 27 Desember 2026. Basis awal `4334efb`; branch diverifikasi setelah rebase pada `origin/main` `87be8e7`.
 
 ## Ringkasan hasil
 
 | Paket | Hasil aktual |
 |---|---|
 | QC | BUG-02 sampai BUG-05 ditutup dengan kode/dokumen dan tes. BUG-01 menunggu keputusan tertulis Prodi terkait dua MK Jepang. BUG-06 sampai BUG-12 belum dapat dinilai karena daftar temuan resmi tidak disertakan. Lihat `QC_ISSUE_CLOSURE.md`. |
-| Backend | `python -m pytest -q`: **152 passed**, 24 warning deprecation/SQLAlchemy. Tidak ada tes gagal. |
+| Backend | `python -m pytest -q`: **154 passed**, 24 warning deprecation/SQLAlchemy. Tidak ada tes gagal. |
 | Frontend | Tes Node: **8 passed**. Lint: tidak ada error, **5 warning** React. Build Vite berhasil. |
 | Browser E2E | Lulus pada SQLite lokal terisolasi dengan data sintetis; lingkup rinci dan yang belum diuji ada di `E2E_AUTOMATED_REPORT.md`. |
 | Bukti screenshot | 18 PNG dari aplikasi berjalan, beserta manifest waktu/role/lingkungan, pada `evidence/screenshots/`. |

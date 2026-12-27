@@ -24,7 +24,7 @@ Tunjukkan halaman katalog/kelas/jadwal, validasi format impor roster, serta resp
 
 ## Arsitektur dan verifikasi (6:50–8:20)
 
-Ringkas frontend React, backend FastAPI, PostgreSQL untuk deployment, SQLite untuk pengujian terisolasi, endpoint API, dan pemisahan peran. Laporkan hasil aktual: 152 tes backend lulus, 8 tes frontend lulus, lint tanpa error dengan 5 peringatan, build berhasil, dan browser smoke E2E lulus. Tegaskan bahwa tes otomatis bukan UAT manusia dan backup/restore PostgreSQL belum diverifikasi.
+Ringkas frontend React, backend FastAPI, PostgreSQL untuk deployment, SQLite untuk pengujian terisolasi, endpoint API, dan pemisahan peran. Laporkan hasil aktual: 154 tes backend lulus, 8 tes frontend lulus, lint tanpa error dengan 5 peringatan, build berhasil, dan browser smoke E2E lulus. Tegaskan bahwa tes otomatis bukan UAT manusia dan backup/restore PostgreSQL belum diverifikasi.
 
 ## Penutup (8:20–8:50)
 

@@ -536,22 +536,22 @@ function App() {
     capacity: 40,
   });
   const [loading, setLoading] = useState(false);
-  const [loginError, setLoginErrorState] = useState('');
+  const [, setLoginErrorState] = useState('');
   const [profileDraft, setProfileDraft] = useState('Kecerdasan Bisnis');
   const [accountProfileDraft, setAccountProfileDraft] = useState({
     full_name: '', email: '', username: '', phone_number: '', program_study: '', angkatan: '',
   });
   const [passwordDraft, setPasswordDraft] = useState({ current_password: '', new_password: '', confirmation: '' });
-  const [importStatus, setImportStatusState] = useState('');
+  const [, setImportStatusState] = useState('');
   const [khsPreview, setKhsPreview] = useState(null);
   const [historyEditId, setHistoryEditId] = useState(null);
   const [historyEditDraft, setHistoryEditDraft] = useState(null);
   const [historyEditBusy, setHistoryEditBusy] = useState(false);
   const [khsFiles, setKhsFiles] = useState([]);
   const [khsBusy, setKhsBusy] = useState(false);
-  const [khsError, setKhsErrorState] = useState('');
-  const [modelStatus, setModelStatusState] = useState('');
-  const [actionMessage, setActionMessageState] = useState('');
+  const [, setKhsErrorState] = useState('');
+  const [, setModelStatusState] = useState('');
+  const [, setActionMessageState] = useState('');
   const [officialKrsPreviewUrl, setOfficialKrsPreviewUrl] = useState('');
   const [officialKrsPreviewPlanId, setOfficialKrsPreviewPlanId] = useState(null);
   const [officialKrsPreviewBusy, setOfficialKrsPreviewBusy] = useState(false);
@@ -732,7 +732,7 @@ function App() {
     };
     window.addEventListener('courserecom:session-expired', handleExpiredSession);
     return () => window.removeEventListener('courserecom:session-expired', handleExpiredSession);
-  }, []);
+  }, [setLoginError]);
 
   const [storedDraftCourses, setDraftCourses] = useState(() => {
     try {
@@ -898,7 +898,7 @@ function App() {
 
     restoreSession();
     return () => { cancelled = true; };
-  }, []);
+  }, [setLoginError]);
 
   useEffect(() => {
     if (!user) return;
@@ -1032,7 +1032,7 @@ function App() {
 
     loadDashboardData();
     return () => { cancelled = true; };
-  }, [user]);
+  }, [user, setActionMessage]);
 
   useEffect(() => {
     if (user?.role !== 'mahasiswa' || !recommendationResult.target_semester) {
